@@ -1,0 +1,328 @@
+// Rendu SVG du plateau (un vrai plateau en bois) et gestion du pointeur.
+const NS = 'http://www.w3.org/2000/svg';
+const CELL = 10, GAP = 3.2, PAD = 4.8, PITCH = CELL + GAP;
+const pos = (i) => PAD + i * PITCH;
+
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// Mélange une couleur hexadécimale avec du blanc (t > 0) ou du noir (t < 0).
+export function shade(hex, t) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(t > 0 ? v + (255 - v) * t : v * (1 + t)));
+  return '#' + ch.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+// Dégradés et filtres partagés par tous les plateaux de la page.
+let defs;
+function sharedDefs() {
+  if (defs) return defs;
+  const holder = el('svg', { width: 0, height: 0, 'aria-hidden': 'true', style: 'position:absolute' });
+  document.body.prepend(holder);
+  defs = el('defs', {}, holder);
+  defs.innerHTML = `
+    <linearGradient id="bk-maple" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#dcb278"/><stop offset=".55" stop-color="#cf9f62"/><stop offset="1" stop-color="#bf8c51"/>
+    </linearGradient>
+    <linearGradient id="bk-walnut-h" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7a5232"/><stop offset=".45" stop-color="#5a3a22"/><stop offset="1" stop-color="#3b2414"/>
+    </linearGradient>
+    <linearGradient id="bk-walnut-v" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7a5232"/><stop offset=".45" stop-color="#5a3a22"/><stop offset="1" stop-color="#3b2414"/>
+    </linearGradient>
+    <filter id="bk-grain" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012 0.42" numOctaves="3" seed="11"/>
+      <feColorMatrix values="0 0 0 0 .32  0 0 0 0 .17  0 0 0 0 .05  1.4 0 0 0 -.55"/>
+    </filter>
+    <filter id="bk-carve" x="-5%" y="-5%" width="110%" height="110%">
+      <feOffset dx=".45" dy=".6"/><feGaussianBlur stdDeviation=".45" result="b"/>
+      <feComposite operator="out" in="SourceGraphic" in2="b" result="inv"/>
+      <feFlood flood-color="#2a1507" flood-opacity=".75"/><feComposite operator="in" in2="inv"/>
+      <feComposite operator="over" in2="SourceGraphic"/>
+    </filter>
+    <filter id="bk-slab" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="1.6" stdDeviation="1.8" flood-color="#000" flood-opacity=".55"/>
+    </filter>
+    <filter id="bk-lift" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx=".25" dy=".55" stdDeviation=".35" flood-color="#1a0d04" flood-opacity=".6"/>
+    </filter>
+    <filter id="bk-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".6"/></filter>`;
+  return defs;
+}
+
+// Dégradé laqué d'un pion, créé une fois par couleur.
+function lacquer(color) {
+  const id = 'bk-lq-' + color.slice(1);
+  if (!document.getElementById(id)) {
+    const g = el('radialGradient', { id, cx: '.36', cy: '.32', r: '.78' }, sharedDefs());
+    el('stop', { offset: '0', 'stop-color': shade(color, 0.42) }, g);
+    el('stop', { offset: '.5', 'stop-color': color }, g);
+    el('stop', { offset: '1', 'stop-color': shade(color, -0.38) }, g);
+  }
+  return `url(#${id})`;
+}
+
+function wallRect(w) {
+  return w.o === 'h'
+    ? { x: pos(w.c) + 0.2, y: pos(w.r) + CELL - 0.15, width: 2 * CELL + GAP - 0.4, height: GAP + 0.3 }
+    : { x: pos(w.c) + CELL - 0.15, y: pos(w.r) + 0.2, width: GAP + 0.3, height: 2 * CELL + GAP - 0.4 };
+}
+
+// Un mur : bloc de noyer avec un filet de la couleur de celui qui l'a posé.
+function drawWall(parent, w, color, cls = '') {
+  const r = wallRect(w);
+  const g = el('g', { class: 'bk-wall ' + cls }, parent);
+  el('rect', { ...r, rx: 0.8, fill: `url(#bk-walnut-${w.o})`, filter: 'url(#bk-lift)' }, g);
+  el('rect', { x: r.x + 0.25, y: r.y + 0.2, width: r.width - 0.5, height: r.height - 0.4, rx: 0.5, fill: 'none', stroke: 'rgba(255,220,180,.16)', 'stroke-width': 0.2 }, g);
+  if (color) {
+    const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    const inlay = w.o === 'h' ? { x: cx - 3, y: cy - 0.4, width: 6, height: 0.8 } : { x: cx - 0.4, y: cy - 3, width: 0.8, height: 6 };
+    el('rect', { ...inlay, rx: 0.3, fill: color }, g);
+  }
+  return g;
+}
+
+// Un pion en bois tourné et laqué, vu de dessus.
+function drawPawn(parent, color) {
+  const g = el('g', { class: 'bk-pawn' }, parent);
+  el('circle', { r: 4.85, class: 'bk-turn-ring' }, g);
+  el('ellipse', { cx: 0.5, cy: 0.9, rx: 4.1, ry: 3.9, fill: '#140a03', opacity: 0.45, filter: 'url(#bk-soft)' }, g);
+  const body = el('g', { class: 'bk-pawn-body' }, g);
+  el('circle', { r: 4, stroke: shade(color, -0.5), 'stroke-width': 0.25 }, body);
+  el('circle', { r: 2.75, fill: 'none', stroke: shade(color, -0.45), 'stroke-width': 0.3, opacity: 0.55 }, body);
+  el('circle', { r: 2.2 }, body);
+  el('ellipse', { cx: -1.15, cy: -1.35, rx: 1.25, ry: 0.7, fill: '#fff', opacity: 0.42, transform: 'rotate(-32 -1.15 -1.35)' }, g);
+  return g;
+}
+
+function setPawnColor(g, color) {
+  if (g.dataset.color === color) return;
+  g.dataset.color = color;
+  const [base, groove, knob] = g.querySelectorAll('.bk-pawn-body circle');
+  base.setAttribute('fill', lacquer(color));
+  base.setAttribute('stroke', shade(color, -0.5));
+  groove.setAttribute('stroke', shade(color, -0.45));
+  knob.setAttribute('fill', lacquer(color));
+}
+
+// Un pion seul dans un <svg viewBox="-6 -6 12 12"> (écran de victoire).
+export function paintPawn(svg, color) {
+  sharedDefs();
+  svg.innerHTML = '';
+  setPawnColor(drawPawn(svg, color), color);
+}
+
+export class Board {
+  constructor(svg, { onMove, onWall, onHint } = {}) {
+    this.svg = svg;
+    this.cb = { onMove, onWall, onHint };
+    this.size = 0;
+    this.rotation = 0;
+    this.tool = null; // null = avancer ; 'h' ou 'v' = mur horizontal / vertical (vu à l'écran)
+    this.ghost = null;
+    this.interactive = false;
+    sharedDefs();
+    svg.addEventListener('pointermove', (e) => this.#hover(e));
+    svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.#setGhost(null); });
+    svg.addEventListener('pointerdown', (e) => { this.lastType = e.pointerType; });
+    svg.addEventListener('click', (e) => this.#click(e));
+  }
+
+  #build(size) {
+    this.size = size;
+    const total = 2 * PAD + size * CELL + (size - 1) * GAP;
+    this.total = total;
+    this.svg.setAttribute('viewBox', `0 0 ${total} ${total}`);
+    this.svg.innerHTML = '';
+    this.root = el('g', { class: 'bk-root' }, this.svg);
+    el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, fill: 'url(#bk-maple)', filter: 'url(#bk-slab)' }, this.root);
+    const cells = el('g', { filter: 'url(#bk-carve)' }, this.root);
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+      el('rect', { x: pos(c), y: pos(r), width: CELL, height: CELL, rx: 1.1, fill: '#b98549' }, cells);
+    }
+    el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, filter: 'url(#bk-grain)', opacity: 0.4, class: 'bk-grain' }, this.root);
+    el('rect', { x: 0.25, y: 0.25, width: total - 0.5, height: total - 0.5, rx: 3.2, fill: 'none', stroke: 'rgba(255,236,205,.4)', 'stroke-width': 0.35 }, this.root);
+    el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, fill: 'none', stroke: 'rgba(60,30,10,.55)', 'stroke-width': 0.4 }, this.root);
+    this.gGoals = el('g', {}, this.root);
+    this.gHints = el('g', { class: 'bk-hints' }, this.root);
+    this.gWalls = el('g', {}, this.root);
+    this.gGhost = el('g', {}, this.root);
+    this.gPawns = el('g', {}, this.root);
+    this.pawns = [];
+    this.goalKey = null;
+  }
+
+  setRotation(deg) {
+    this.rotation = ((deg % 360) + 360) % 360;
+  }
+
+  // Les orientations du plateau tourné d'un quart de tour sont inversées.
+  #boardOrient(o) { return this.rotation % 180 ? (o === 'h' ? 'v' : 'h') : o; }
+
+  setTool(tool) {
+    const keep = this.ghost && tool;
+    this.tool = tool || null;
+    if (keep) this.#setGhost({ r: this.ghost.r, c: this.ghost.c, o: this.#boardOrient(tool) });
+    else this.#setGhost(null);
+    this.#drawHints();
+  }
+
+  // Arrivées : une bande peinte sur le bord du plateau, ou une case incrustée au centre.
+  #drawGoals(players) {
+    const key = JSON.stringify(players.map((p) => [p.goal, p.color]));
+    if (key === this.goalKey) return;
+    this.goalKey = key;
+    this.gGoals.innerHTML = '';
+    const groups = new Map();
+    players.forEach((p) => {
+      const k = JSON.stringify(p.goal);
+      if (!groups.has(k)) groups.set(k, { goal: p.goal, colors: [] });
+      groups.get(k).colors.push(p.color);
+    });
+    const last = this.size - 1;
+    for (const { goal, colors } of groups.values()) {
+      if (goal.type === 'row') {
+        const x0 = pos(0), len = pos(last) + CELL - x0;
+        const y = goal.row === 0 ? 1.5 : this.total - 1.5 - 1.3;
+        const seg = len / colors.length;
+        colors.forEach((col, i) => el('rect', { x: x0 + i * seg + (i ? 0.6 : 0), y, width: seg - (colors.length > 1 ? 0.6 : 0), height: 1.3, rx: 0.65, fill: col, class: 'bk-paint' }, this.gGoals));
+      } else {
+        const x = pos(goal.c), y = pos(goal.r);
+        el('rect', { x, y, width: CELL, height: CELL, rx: 1.1, fill: '#5b3a20', filter: 'url(#bk-carve)' }, this.gGoals);
+        el('circle', { cx: x + CELL / 2, cy: y + CELL / 2, r: 3.3, fill: 'none', stroke: '#d4ad63', 'stroke-width': 0.55 }, this.gGoals);
+        el('circle', { cx: x + CELL / 2, cy: y + CELL / 2, r: 0.7, fill: '#d4ad63' }, this.gGoals);
+      }
+    }
+  }
+
+  render(state, { interactive = false, moves } = {}) {
+    if (state.size !== this.size) this.#build(state.size);
+    this.state = state; this.moves = moves || []; this.interactive = interactive;
+    const t = this.total / 2;
+    this.root.setAttribute('transform', `rotate(${this.rotation} ${t} ${t})`);
+    this.#drawGoals(state.players);
+
+    this.gWalls.innerHTML = '';
+    for (const w of state.walls) {
+      const isLast = state.last && state.last.type === 'wall' && state.last.r === w.r && state.last.c === w.c && state.last.o === w.o;
+      drawWall(this.gWalls, w, state.players[w.p].color, isLast ? 'bk-wall--new' : '');
+    }
+
+    // Pions (éléments persistants pour animer les déplacements)
+    state.players.forEach((p, i) => {
+      const g = this.pawns[i] ||= drawPawn(this.gPawns, p.color);
+      setPawnColor(g, p.color);
+      g.style.transform = `translate(${pos(p.c) + CELL / 2}px, ${pos(p.r) + CELL / 2}px)`;
+      g.classList.toggle('is-turn', interactive && state.winner === null && state.turn === i);
+    });
+    this.pawns.slice(state.players.length).forEach((g) => g.remove());
+    this.pawns.length = state.players.length;
+
+    if (!interactive) this.#setGhost(null);
+    this.#drawHints();
+  }
+
+  #drawHints() {
+    if (!this.gHints) return;
+    this.gHints.innerHTML = '';
+    if (!this.interactive) return;
+    this.gHints.classList.toggle('is-dim', !!this.tool);
+    const color = this.state.players[this.state.turn].color;
+    for (const m of this.moves) {
+      const g = el('g', { class: 'bk-hint' }, this.gHints);
+      el('rect', { x: pos(m.c), y: pos(m.r), width: CELL, height: CELL, fill: 'transparent' }, g);
+      el('circle', { cx: pos(m.c) + CELL / 2, cy: pos(m.r) + CELL / 2, r: 1.7, fill: color, stroke: 'rgba(40,18,4,.55)', 'stroke-width': 0.3 }, g);
+    }
+  }
+
+  #local(e) {
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(this.root.getScreenCTM().inverse());
+    return { x: pt.x, y: pt.y };
+  }
+
+  #cellAt({ x, y }) {
+    const c = Math.floor((x - PAD) / PITCH), r = Math.floor((y - PAD) / PITCH);
+    if (r < 0 || c < 0 || r >= this.size || c >= this.size) return null;
+    return { r, c };
+  }
+
+  #wallAt({ x, y }) {
+    const n = this.size - 2;
+    const clamp = (v) => Math.max(0, Math.min(n, v));
+    const c = clamp(Math.round((x - PAD - CELL - GAP / 2) / PITCH));
+    const r = clamp(Math.round((y - PAD - CELL - GAP / 2) / PITCH));
+    return { r, c, o: this.#boardOrient(this.tool) };
+  }
+
+  // Case de déplacement possible sous le pointeur. Avec un mur choisi, seul le cœur
+  // de la case compte, pour que les bords restent libres pour viser un mur.
+  #moveAt(p) {
+    const cell = this.#cellAt(p);
+    if (!cell || !this.moves.some((m) => m.r === cell.r && m.c === cell.c)) return null;
+    if (!this.tool) return cell;
+    const fx = (p.x - pos(cell.c)) / CELL, fy = (p.y - pos(cell.r)) / CELL;
+    return fx > 0.25 && fx < 0.75 && fy > 0.25 && fy < 0.75 ? cell : null;
+  }
+
+  #setGhost(w) {
+    this.ghost = w;
+    if (!this.gGhost) return;
+    this.gGhost.innerHTML = '';
+    if (!w) { this.cb.onHint?.(null); return; }
+    const why = this.cb.onWall(w, true);
+    w.problem = why;
+    drawWall(this.gGhost, w, why ? null : this.state.players[this.state.turn].color, 'bk-ghost' + (why ? ' bk-ghost--bad' : ''));
+    this.cb.onHint?.(w);
+  }
+
+  #hover(e) {
+    if (!this.interactive || !this.tool || e.pointerType !== 'mouse') return;
+    const p = this.#local(e);
+    if (this.#moveAt(p)) { this.#setGhost(null); return; }
+    const w = this.#wallAt(p);
+    if (!this.ghost || w.r !== this.ghost.r || w.c !== this.ghost.c || w.o !== this.ghost.o) this.#setGhost(w);
+  }
+
+  #click(e) {
+    if (!this.interactive) return;
+    const p = this.#local(e);
+    const cell = this.#moveAt(p);
+    if (cell) { this.cb.onMove(cell); return; }
+    if (!this.tool) return;
+    const type = this.lastType || e.pointerType || 'mouse';
+    const w = this.#wallAt(p);
+    const same = this.ghost && w.r === this.ghost.r && w.c === this.ghost.c && w.o === this.ghost.o;
+    // Souris : un clic pose. Tactile : 1er toucher = aperçu, 2e toucher au même endroit = pose.
+    if ((type === 'mouse' || same) && !(this.ghost && this.ghost.problem && same)) {
+      if (type === 'mouse') this.#setGhost(w);
+      if (!this.ghost.problem) this.confirm();
+    } else {
+      this.#setGhost(w);
+    }
+  }
+
+  confirm() {
+    if (!this.ghost || this.ghost.problem) return false;
+    const w = { r: this.ghost.r, c: this.ghost.c, o: this.ghost.o };
+    this.#setGhost(null);
+    this.cb.onWall(w, false);
+    return true;
+  }
+
+  // Pour le clavier : déplace l'aperçu du mur.
+  nudgeGhost(dr, dc) {
+    const n = this.size - 2;
+    const g = this.ghost || { r: Math.floor(n / 2), c: Math.floor(n / 2), o: this.#boardOrient(this.tool || 'h') };
+    // Les flèches suivent l'écran, pas le plateau tourné.
+    const rot = this.rotation;
+    let [r, c] = [dr, dc];
+    if (rot === 90) [r, c] = [-dc, dr];
+    else if (rot === 180) [r, c] = [-dr, -dc];
+    else if (rot === 270) [r, c] = [dc, -dr];
+    this.#setGhost({ r: Math.max(0, Math.min(n, g.r + r)), c: Math.max(0, Math.min(n, g.c + c)), o: g.o });
+  }
+}

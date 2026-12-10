@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#161513">
+  <meta name="description" content="Blockey : avance, bloque, passe. Un jeu de stratégie à 2 ou 4 joueurs, sur le même téléphone ou en ligne.">
+  <title>Blockey</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Icônes (style trait, 24×24) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4.5A1.5 1.5 0 016.5 3H19v15H6.5A1.5 1.5 0 005 19.5z"/><path d="M5 19.5A1.5 1.5 0 006.5 21H19v-3"/></symbol>
+    <symbol id="i-wall" viewBox="0 0 24 24"><rect x="3" y="9.5" width="18" height="5" rx="1.5"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5"/><path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  </svg>
+
+  <div class="app">
+    <!-- ACCUEIL -->
+    <section class="screen" id="home" data-screen>
+      <div class="home">
+        <div class="brand"><span class="block" aria-hidden="true"></span><span class="wordmark">Blockey</span></div>
+        <div class="home-hero">
+          <svg class="home-board" id="home-board" role="img" aria-label="Un plateau de Blockey en cours de partie"></svg>
+        </div>
+        <div class="home-copy">
+          <h1>Traverse le plateau, bloque les autres</h1>
+          <p>Un jeu de pions et de murs pour 2 ou 4 joueurs, sur un seul téléphone ou en ligne avec tes amis.</p>
+          <div class="home-actions">
+            <button class="btn btn-primary" data-go="local">Jouer sur ce téléphone</button>
+            <button class="btn btn-secondary" data-go="online">Jouer en ligne</button>
+          </div>
+          <button class="btn btn-ghost home-rules" data-open="rules">Règles du jeu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PARTIE LOCALE : CHOIX DU MODE -->
+    <section class="screen" id="local" data-screen hidden>
+      <header class="topbar">
+        <button class="icon-btn" data-back aria-label="Retour"><svg class="ico"><use href="#i-back"/></svg></button>
+        <h2>Sur ce téléphone</h2>
+        <span class="topbar-spacer"></span>
+      </header>
+      <div class="page">
+        <h3 class="label">Mode de jeu</h3>
+        <div class="modes" id="local-modes" role="radiogroup" aria-label="Mode de jeu"></div>
+        <h3 class="label">Joueurs</h3>
+        <div class="names" id="local-names"></div>
+        <button class="btn btn-primary btn-block" id="local-start">Commencer la partie</button>
+      </div>
+    </section>
+
+    <!-- EN LIGNE -->
+    <section class="screen" id="online" data-screen hidden>
+      <header class="topbar">
+        <button class="icon-btn" data-back aria-label="Retour"><svg class="ico"><use href="#i-back"/></svg></button>
+        <h2>En ligne</h2>
+        <span class="topbar-spacer"></span>
+      </header>
+      <div class="page">
+        <div class="field">
+          <label for="my-name">Ton pseudo</label>
+          <input id="my-name" maxlength="16" autocomplete="nickname" placeholder="Ex. Lina">
+        </div>
+
+        <div id="online-entry">
+          <div class="card">
+            <h3>Créer une partie</h3>
+            <p class="muted">Tu reçois un lien à envoyer à tes amis</p>
+            <button class="btn btn-primary btn-block" id="host-create">Créer et inviter</button>
+          </div>
+          <div class="divider"><span>ou</span></div>
+          <form class="card" id="join-form">
+            <h3>Rejoindre une partie</h3>
+            <div class="field">
+              <label for="join-code">Code de la partie</label>
+              <input id="join-code" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCDE" class="code-input">
+            </div>
+            <button class="btn btn-secondary btn-block" type="submit" id="join-btn">Rejoindre</button>
+          </form>
+        </div>
+
+        <div id="lobby" hidden>
+          <div class="card invite" id="invite">
+            <span class="muted">Code de la partie</span>
+            <div class="invite-code" id="lobby-code">-----</div>
+            <div class="row">
+              <button class="btn btn-secondary" id="copy-link"><svg class="ico"><use href="#i-copy"/></svg><span>Copier le lien</span></button>
+              <button class="btn btn-secondary" id="share-link"><svg class="ico"><use href="#i-share"/></svg><span>Partager</span></button>
+            </div>
+          </div>
+          <h3 class="label">Mode de jeu</h3>
+          <div class="modes" id="online-modes" role="radiogroup" aria-label="Mode de jeu"></div>
+          <h3 class="label">Joueurs</h3>
+          <ul class="seats" id="seats"></ul>
+          <button class="btn btn-primary btn-block" id="host-start" disabled>En attente des joueurs…</button>
+          <p class="muted center" id="guest-wait" hidden>L’hôte lance la partie quand tout le monde est là</p>
+        </div>
+        <p class="error" id="online-error" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <!-- PARTIE -->
+    <section class="screen game" id="game" data-screen hidden>
+      <header class="topbar">
+        <button class="icon-btn" id="game-quit" aria-label="Quitter la partie"><svg class="ico"><use href="#i-back"/></svg></button>
+        <h2 id="game-title">Partie</h2>
+        <button class="icon-btn" data-open="rules" aria-label="Règles"><svg class="ico"><use href="#i-book"/></svg></button>
+      </header>
+      <div class="players players-top" id="players-top"></div>
+      <div class="board-wrap">
+        <svg class="board" id="board" role="img" aria-label="Plateau de jeu"></svg>
+      </div>
+      <div class="players players-bottom" id="players-bottom"></div>
+      <p class="status" id="status" aria-live="polite"></p>
+      <div class="actions" id="actions">
+        <div class="wall-picks" role="group" aria-label="Poser un mur">
+          <button class="wall-pick" id="tool-h" aria-pressed="false" aria-label="Mur horizontal" title="Mur horizontal"><span class="block"></span></button>
+          <button class="wall-pick" id="tool-v" aria-pressed="false" aria-label="Mur vertical" title="Mur vertical"><span class="block block-v"></span></button>
+        </div>
+        <button class="confirm" id="confirm-wall" aria-label="Poser le mur" hidden><svg class="ico"><use href="#i-check"/></svg></button>
+      </div>
+    </section>
+  </div>
+
+  <!-- FIN DE PARTIE -->
+  <dialog class="sheet" id="result">
+    <svg class="result-pawn" id="result-pawn" viewBox="-6 -6 12 12" aria-hidden="true"></svg>
+    <h2 id="result-title">Victoire</h2>
+    <p class="muted" id="result-sub"></p>
+    <div class="stack">
+      <button class="btn btn-primary btn-block" id="rematch">Rejouer</button>
+      <button class="btn btn-ghost btn-block" id="result-menu">Menu</button>
+    </div>
+  </dialog>
+
+  <!-- RÈGLES -->
+  <dialog class="sheet sheet-tall" id="rules">
+    <header class="sheet-head">
+      <h2>Règles</h2>
+      <button class="icon-btn" data-close aria-label="Fermer"><svg class="ico"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="rules">
+      <p>À ton tour, fais <strong>une seule</strong> action :</p>
+      <ol>
+        <li><strong>Avancer</strong> ton pion d’une case (haut, bas, gauche, droite).</li>
+        <li><strong>Poser un mur</strong> de 2 cases entre les cases pour ralentir les autres.</li>
+      </ol>
+      <h3>Murs</h3>
+      <p>Un mur ne peut ni croiser ni chevaucher un autre mur. Il ne doit jamais enfermer un joueur : il reste toujours au moins un chemin vers l’arrivée.</p>
+      <h3>Sauter</h3>
+      <p>Si un pion est collé au tien, tu peux sauter par-dessus. Si un mur ou un autre pion bloque le saut, tu passes en diagonale à côté de lui.</p>
+      <h3>Modes</h3>
+      <ul id="rules-modes"></ul>
+      <h3>Commandes</h3>
+      <p>Pour avancer, touche une des cases marquées autour de ton pion. Pour bloquer, choisis <strong>Mur horizontal</strong> ou <strong>Mur vertical</strong>, puis touche un couloir : un aperçu apparaît, touche encore pour le poser (à la souris, un clic suffit). Touche à nouveau le bouton pour annuler. Au clavier : <kbd>H</kbd>, <kbd>V</kbd>, <kbd>Échap</kbd>.</p>
+    </div>
+  </dialog>
+
+  <!-- QUITTER -->
+  <dialog class="sheet" id="confirm-quit">
+    <h2>Quitter la partie ?</h2>
+    <p class="muted" id="quit-sub">La partie en cours sera perdue</p>
+    <div class="stack">
+      <button class="btn btn-danger btn-block" id="quit-yes">Quitter</button>
+      <button class="btn btn-ghost btn-block" data-close>Continuer à jouer</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,476 @@
+import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } from './engine.js';
+import { Board, paintPawn } from './board.js';
+import { Host, Guest } from './net.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem('blockey.' + k)) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem('blockey.' + k, JSON.stringify(v)); } catch { /* privé */ } },
+};
+
+// ---------- État de l'application ----------
+const app = {
+  state: null,      // état de la partie (moteur)
+  history: [],      // pour « annuler » en local
+  online: null,     // { role: 'host'|'guest', net, seat }
+  localMode: store.get('localMode', 'classic'),
+  onlineMode: 'classic',
+};
+
+// ---------- Navigation ----------
+function show(id, push = true) {
+  $$('[data-screen]').forEach((s) => { s.hidden = s.id !== id; });
+  const scr = $('#' + id);
+  scr.classList.remove('is-entering'); void scr.offsetWidth; scr.classList.add('is-entering');
+  if (push) history.pushState({ screen: id }, '', location.pathname + location.search);
+  window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', (e) => {
+  const target = e.state?.screen || 'home';
+  if (!$('#game').hidden && app.state && app.state.winner === null) {
+    history.pushState({ screen: 'game' }, '', location.href);
+    askQuit();
+    return;
+  }
+  if (target !== 'game' && target !== 'online') leaveOnline();
+  show(target === 'game' && !app.state ? 'home' : target, false);
+});
+history.replaceState({ screen: 'home' }, '', location.href);
+
+$$('[data-go]').forEach((b) => b.addEventListener('click', () => {
+  const to = b.dataset.go;
+  if (to === 'local') renderLocalSetup();
+  if (to === 'online') resetOnline();
+  show(to);
+}));
+$$('[data-back]').forEach((b) => b.addEventListener('click', () => history.back()));
+$$('[data-open]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.open).showModal()));
+$$('dialog').forEach((d) => {
+  d.addEventListener('click', (e) => { if (e.target === d && d.id !== 'result') d.close(); });
+  d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
+});
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('is-on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('is-on'), 2600);
+}
+
+// ---------- Mini plateaux pour illustrer les modes ----------
+function modePreview(id) {
+  const g = newGame({ mode: id, size: 9 });
+  const s = 9, u = 10, pad = 6, W = s * u + pad * 2;
+  let out = `<svg viewBox="0 0 ${W} ${W}" aria-hidden="true">
+    <rect width="${W}" height="${W}" rx="5" fill="#cf9f62"/>
+    <rect width="${W}" height="${W}" rx="5" fill="none" stroke="rgba(60,30,10,.5)"/>`;
+  for (let r = 0; r < s; r++) for (let c = 0; c < s; c++) {
+    out += `<rect x="${pad + c * u + 1}" y="${pad + r * u + 1}" width="${u - 2}" height="${u - 2}" rx="1.2" fill="#b07a40"/>`;
+  }
+  const goals = new Map();
+  for (const p of g.players) {
+    const k = JSON.stringify(p.goal);
+    if (!goals.has(k)) goals.set(k, { goal: p.goal, colors: [] });
+    goals.get(k).colors.push(p.color);
+  }
+  for (const { goal, colors } of goals.values()) {
+    if (goal.type === 'row') {
+      const y = goal.row === 0 ? 1.8 : W - 1.8 - 2.4, len = s * u - 2, seg = len / colors.length;
+      colors.forEach((col, i) => { out += `<rect x="${pad + 1 + i * seg + (i ? 1 : 0)}" y="${y}" width="${seg - (colors.length > 1 ? 1 : 0)}" height="2.4" rx="1.2" fill="${col}"/>`; });
+    } else {
+      out += `<rect x="${pad + goal.c * u + 1}" y="${pad + goal.r * u + 1}" width="${u - 2}" height="${u - 2}" rx="1.2" fill="#5b3a20"/><circle cx="${pad + goal.c * u + u / 2}" cy="${pad + goal.r * u + u / 2}" r="2.6" fill="none" stroke="#d4ad63" stroke-width="1"/>`;
+    }
+  }
+  for (const p of g.players) out += `<circle cx="${pad + p.c * u + u / 2}" cy="${pad + p.r * u + u / 2}" r="3.4" fill="${p.color}" stroke="rgba(30,14,4,.6)" stroke-width=".8"/>`;
+  return out + '</svg>';
+}
+
+function renderModes(container, selected, onPick, { disabled = false } = {}) {
+  container.innerHTML = Object.values(MODES).map((m) => `
+    <button class="mode" role="radio" aria-checked="${m.id === selected}" data-mode="${m.id}" ${disabled ? 'disabled' : ''}>
+      ${modePreview(m.id)}
+      <strong>${m.name}</strong>
+      <small>${m.short} · ${m.players} joueurs</small>
+    </button>`).join('');
+  container.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => onPick(b.dataset.mode)));
+}
+
+$('#rules-modes').innerHTML = Object.values(MODES).map((m) => `<li><strong>${m.name}</strong> (${m.players} joueurs, ${m.walls} murs chacun) : ${m.desc}</li>`).join('');
+
+// ---------- Plateau de l'accueil : une partie en cours ----------
+{
+  const demo = newGame({ mode: 'classic', names: ['A', 'B'] });
+  Object.assign(demo.players[0], { r: 5, c: 3, walls: 7 });
+  Object.assign(demo.players[1], { r: 2, c: 5, walls: 8 });
+  demo.walls = [
+    { r: 3, c: 4, o: 'h', p: 0 }, { r: 1, c: 2, o: 'v', p: 0 }, { r: 4, c: 1, o: 'h', p: 0 },
+    { r: 4, c: 5, o: 'v', p: 1 }, { r: 5, c: 2, o: 'h', p: 1 },
+  ];
+  new Board($('#home-board')).render(demo);
+}
+
+// ---------- Partie locale ----------
+function renderLocalSetup() {
+  renderModes($('#local-modes'), app.localMode, (id) => { app.localMode = id; store.set('localMode', id); renderLocalSetup(); });
+  const n = MODES[app.localMode].players;
+  const names = store.get('localNames', []);
+  $('#local-names').innerHTML = Array.from({ length: n }, (_, i) => `
+    <div class="name-row">
+      <span class="swatch" style="--pc:${COLORS[i]}"></span>
+      <input data-i="${i}" maxlength="16" aria-label="Nom du joueur ${i + 1}" placeholder="Joueur ${i + 1}" value="${esc(names[i] || '')}">
+    </div>`).join('');
+}
+
+$('#local-start').addEventListener('click', () => {
+  const names = $$('#local-names input').map((inp) => inp.value.trim());
+  const saved = store.get('localNames', []);
+  names.forEach((v, i) => { saved[i] = v; });
+  store.set('localNames', saved);
+  app.online = null;
+  startGame(newGame({ mode: app.localMode, names: names.map((v, i) => v || `Joueur ${i + 1}`) }));
+});
+
+// ---------- Plateau ----------
+const board = new Board($('#board'), {
+  onMove: (cell) => play({ type: 'move', ...cell }),
+  onWall: (w, dryRun) => {
+    if (dryRun) return wallProblem(app.state, w);
+    play({ type: 'wall', ...w });
+    return null;
+  },
+  onHint: (ghost) => renderStatus(ghost),
+});
+
+function mySeat() { return app.online ? app.online.seat : app.state.turn; }
+function canAct() { return app.state && app.state.winner === null && (!app.online || app.online.seat === app.state.turn) && !app.waiting; }
+
+function rotationFor(seat) {
+  const p = app.state.players[seat], m = app.state.size - 1;
+  if (p.start.r === 0) return 180;
+  if (p.start.c === 0) return 270;
+  if (p.start.c === m && p.start.r !== m) return 90;
+  return 0;
+}
+
+function startGame(state) {
+  app.state = state;
+  app.history = [];
+  app.waiting = false;
+  $('#result').open && $('#result').close();
+  board.setRotation(app.online ? rotationFor(app.online.seat) : 0);
+  setTool(null);
+  $('#game-title').textContent = MODES[state.mode].name;
+  if ($('#game').hidden) show('game');
+  render();
+}
+
+function play(action) {
+  if (!canAct()) return;
+  if (app.online?.role === 'guest') {
+    // L'invité envoie son coup à l'hôte, qui le valide et renvoie l'état.
+    try { apply(app.state, action); } catch (err) { toast(err.message); return; }
+    app.waiting = true;
+    setTool(null, true);
+    app.online.net.send({ t: 'action', action });
+    render();
+    return;
+  }
+  try {
+    const next = apply(app.state, action);
+    app.history.push(app.state);
+    app.state = next;
+  } catch (err) { toast(err.message); return; }
+  setTool(null, true);
+  if (app.online?.role === 'host') app.online.net.broadcast({ t: 'state', state: app.state });
+  render();
+}
+
+function render() {
+  const s = app.state;
+  if (!s) return;
+  const interactive = canAct();
+  board.render(s, { interactive, moves: interactive ? legalMoves(s) : [] });
+  renderPlayers();
+  renderStatus();
+  const me = s.players[app.online ? app.online.seat : s.turn];
+  const noWall = !interactive || me.walls === 0;
+  $('#tool-h').disabled = noWall;
+  $('#tool-v').disabled = noWall;
+  if (noWall && board.tool) setTool(null, true);
+  if (s.winner !== null) setTimeout(showResult, 650);
+}
+
+function renderPlayers() {
+  const s = app.state;
+  const dist = distances(s);
+  const bottomSeat = app.online ? app.online.seat : 0;
+  const chip = (p, i) => {
+    const left = Array.from({ length: MODES[s.mode].walls }, (_, k) => `<i class="${k < p.walls ? '' : 'used'}"></i>`).join('');
+    const isTurn = s.winner === null ? s.turn === i : s.winner === i;
+    const you = app.online && i === app.online.seat ? ' (toi)' : '';
+    return `<div class="chip ${isTurn ? 'is-turn' : 'is-idle'}" style="--pc:${p.color}">
+      <span class="swatch"></span>
+      <span class="chip-text">
+        <span class="chip-name">${esc(p.name)}${you}</span>
+        <span class="chip-meta"><span>${p.walls} mur${p.walls > 1 ? 's' : ''}</span><span>${dist[i]} case${dist[i] > 1 ? 's' : ''}</span></span>
+      </span>
+      <span class="chip-walls" aria-hidden="true">${left}</span>
+    </div>`;
+  };
+  const others = s.players.map((p, i) => [p, i]).filter(([, i]) => i !== bottomSeat);
+  $('#players-top').innerHTML = others.map(([p, i]) => chip(p, i)).join('');
+  $('#players-top').classList.toggle('compact', others.length > 1);
+  $('#players-bottom').innerHTML = chip(s.players[bottomSeat], bottomSeat);
+}
+
+function renderStatus(ghost) {
+  const s = app.state, el = $('#status');
+  if (!s) return;
+  el.classList.remove('is-bad');
+  $('#confirm-wall').hidden = !(board.tool && ghost && !ghost.problem && board.lastType !== 'mouse');
+  if (s.winner !== null) { el.innerHTML = `<strong>${esc(s.players[s.winner].name)}</strong> a gagné`; return; }
+  const p = s.players[s.turn];
+  if (app.online && app.online.seat !== s.turn) { el.innerHTML = `Au tour de <strong>${esc(p.name)}</strong>…`; return; }
+  if (app.waiting) { el.textContent = 'Envoi du coup…'; return; }
+  if (board.tool) {
+    if (ghost?.problem) { el.classList.add('is-bad'); el.textContent = ghost.problem; return; }
+    if (ghost) { el.textContent = board.lastType === 'mouse' ? 'Clique pour poser le mur' : 'Touche encore pour poser le mur'; return; }
+    el.textContent = `Touche un couloir · ${p.walls} mur${p.walls > 1 ? 's' : ''} restant${p.walls > 1 ? 's' : ''}`;
+    return;
+  }
+  el.innerHTML = app.online ? '<strong>À toi de jouer</strong>' : `Au tour de <strong>${esc(p.name)}</strong>`;
+}
+
+// tool : null (avancer, toujours possible) | 'h' | 'v'
+function setTool(tool, quiet) {
+  board.setTool(tool);
+  $('#tool-h').setAttribute('aria-pressed', tool === 'h');
+  $('#tool-v').setAttribute('aria-pressed', tool === 'v');
+  if (!quiet) renderStatus(board.ghost);
+}
+// Toucher le bouton déjà choisi le désélectionne.
+const pickWall = (o) => setTool(board.tool === o ? null : o);
+$('#tool-h').addEventListener('click', () => pickWall('h'));
+$('#tool-v').addEventListener('click', () => pickWall('v'));
+$('#confirm-wall').addEventListener('click', () => board.confirm());
+
+document.addEventListener('keydown', (e) => {
+  if ($('#game').hidden || e.target.matches('input') || document.querySelector('dialog[open]')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'h' || k === 'v') { if (!$('#tool-' + k).disabled) pickWall(k); }
+  else if (k === 'r' && board.tool) setTool(board.tool === 'h' ? 'v' : 'h');
+  else if (k === 'escape') setTool(null);
+  else if (board.tool && canAct()) {
+    const d = { arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k];
+    if (d) { e.preventDefault(); board.lastType = 'keyboard'; board.nudgeGhost(...d); }
+    else if (k === 'enter') board.confirm();
+  }
+});
+
+// ---------- Fin de partie ----------
+function showResult() {
+  const s = app.state;
+  if (!s || s.winner === null || $('#result').open) return;
+  const w = s.players[s.winner];
+  const mine = app.online && app.online.seat === s.winner;
+  paintPawn($('#result-pawn'), w.color);
+  $('#result-title').textContent = app.online ? (mine ? 'Victoire' : 'Défaite') : `${w.name} gagne`;
+  $('#result-sub').textContent = app.online && !mine
+    ? `${w.name} est arrivé en premier, en ${Math.ceil(s.ply / s.players.length)} tours`
+    : `Arrivée en ${Math.ceil(s.ply / s.players.length)} tours`;
+  $('#rematch').textContent = app.online?.role === 'guest' ? 'Proposer une revanche' : 'Rejouer';
+  $('#result').showModal();
+}
+$('#rematch').addEventListener('click', () => {
+  $('#result').close();
+  if (!app.online) { startGame(newGame({ mode: app.state.mode, names: app.state.players.map((p) => p.name) })); return; }
+  if (app.online.role === 'host') hostStart();
+  else { app.online.net.send({ t: 'rematch' }); toast('Revanche proposée à l’hôte'); }
+});
+$('#result-menu').addEventListener('click', () => { $('#result').close(); goHome(); });
+
+function askQuit() {
+  if (!app.state || app.state.winner !== null) { goHome(); return; }
+  $('#quit-sub').textContent = app.online ? 'Tu quittes la partie en ligne : les autres joueurs seront prévenus' : 'La partie en cours sera perdue';
+  $('#confirm-quit').showModal();
+}
+$('#game-quit').addEventListener('click', askQuit);
+$('#quit-yes').addEventListener('click', () => { $('#confirm-quit').close(); goHome(); });
+
+function goHome() {
+  leaveOnline();
+  app.state = null;
+  show('home');
+}
+
+// ---------- En ligne ----------
+const myName = () => $('#my-name').value.trim() || 'Joueur';
+$('#my-name').value = store.get('name', '');
+$('#my-name').addEventListener('change', () => store.set('name', $('#my-name').value.trim()));
+
+function onlineError(msg) {
+  const e = $('#online-error');
+  e.textContent = msg || '';
+  e.hidden = !msg;
+}
+
+function resetOnline() {
+  leaveOnline();
+  onlineError('');
+  $('#online-entry').hidden = false;
+  $('#lobby').hidden = true;
+  $('#my-name').disabled = false;
+  $('#host-create').disabled = false;
+  $('#join-btn').disabled = false;
+}
+
+function leaveOnline() {
+  if (!app.online) return;
+  app.online.net.close();
+  app.online = null;
+}
+
+function enterLobby(role) {
+  $('#online-entry').hidden = true;
+  $('#lobby').hidden = false;
+  $('#my-name').disabled = true;
+  $('#invite').hidden = role !== 'host';
+  $('#host-start').hidden = role !== 'host';
+  $('#guest-wait').hidden = role === 'host';
+}
+
+function renderSeats(names, mySeatIdx) {
+  $('#seats').innerHTML = names.map((n, i) => n
+    ? `<li class="seat"><span class="swatch" style="--pc:${COLORS[i]}"></span><span>${esc(n)}</span>${i === 0 ? '<em>Hôte</em>' : ''}${i === mySeatIdx && i !== 0 ? '<em>Toi</em>' : ''}</li>`
+    : `<li class="seat is-empty"><span class="swatch" style="--pc:${COLORS[i]}"></span><span>En attente d’un joueur…</span></li>`).join('');
+}
+
+const inviteLink = (code) => `${location.origin}${location.pathname}?join=${code}`;
+
+$('#host-create').addEventListener('click', async () => {
+  store.set('name', myName());
+  onlineError('');
+  $('#host-create').disabled = true;
+  const host = new Host(myName());
+  try {
+    const code = await host.open();
+    app.online = { role: 'host', net: host, seat: 0 };
+    $('#lobby-code').textContent = code;
+    enterLobby('host');
+    host.setCapacity(MODES[app.onlineMode].players);
+    const renderLobby = () => {
+      renderModes($('#online-modes'), app.onlineMode, (id) => {
+        app.onlineMode = id;
+        host.setCapacity(MODES[id].players);
+      });
+      renderSeats(host.names, 0);
+      const btn = $('#host-start');
+      btn.disabled = !host.full;
+      btn.textContent = host.full ? 'Lancer la partie' : 'En attente des joueurs…';
+      host.broadcast((seat) => ({ t: 'lobby', mode: app.onlineMode, names: host.names, seat }));
+    };
+    host.on('lobby', () => { if (!app.state || app.state.winner !== null) renderLobby(); });
+    host.on('action', (seat, action) => {
+      if (!app.state) return;
+      try {
+        app.history.push(app.state);
+        app.state = apply(app.state, action, seat);
+      } catch (err) {
+        app.history.pop();
+        host.send(seat, { t: 'state', state: app.state, error: err.message });
+        return;
+      }
+      host.broadcast({ t: 'state', state: app.state });
+      render();
+    });
+    host.on('leave', (seat, name) => {
+      toast(`${name} a quitté la partie`);
+      if (app.state && app.state.winner === null) { app.state = null; host.locked = false; show('online'); renderLobby(); }
+    });
+    host.on('rematch', (seat) => toast(`${host.names[seat]} veut une revanche`));
+    host.on('error', (msg) => toast(msg));
+    renderLobby();
+  } catch (err) {
+    host.close();
+    $('#host-create').disabled = false;
+    onlineError(err.message);
+  }
+});
+
+function hostStart() {
+  const host = app.online?.net;
+  if (!host || !host.full) { toast('Il manque des joueurs'); show('online'); return; }
+  host.locked = true;
+  startGame(newGame({ mode: app.onlineMode, names: host.names }));
+  host.broadcast((seat) => ({ t: 'start', state: app.state, seat }));
+}
+$('#host-start').addEventListener('click', hostStart);
+
+$('#copy-link').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(inviteLink($('#lobby-code').textContent)); toast('Lien copié'); }
+  catch { toast('Copie impossible : partage le code ' + $('#lobby-code').textContent); }
+});
+$('#share-link').addEventListener('click', async () => {
+  const url = inviteLink($('#lobby-code').textContent);
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Blockey', text: 'Rejoins ma partie de Blockey', url }); } catch { /* annulé */ }
+  } else { $('#copy-link').click(); }
+});
+
+$('#join-code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+$('#join-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = $('#join-code').value.trim();
+  if (code.length !== 5) { onlineError('Le code fait 5 caractères.'); return; }
+  store.set('name', myName());
+  onlineError('');
+  $('#join-btn').disabled = true;
+  $('#join-btn').textContent = 'Connexion…';
+  const guest = new Guest(myName());
+  try {
+    await guest.join(code);
+  } catch (err) {
+    guest.close();
+    onlineError(err.message);
+    $('#join-btn').disabled = false;
+    $('#join-btn').textContent = 'Rejoindre';
+    return;
+  }
+  $('#join-btn').textContent = 'Rejoindre';
+  app.online = { role: 'guest', net: guest, seat: null };
+  enterLobby('guest');
+  guest.on('lobby', (m) => {
+    app.online.seat = m.seat;
+    renderModes($('#online-modes'), m.mode, () => {}, { disabled: true });
+    renderSeats(m.names, m.seat);
+  });
+  guest.on('full', () => { resetOnline(); onlineError('Cette partie est complète.'); });
+  guest.on('start', (m) => { app.online.seat = m.seat; startGame(m.state); });
+  guest.on('state', (m) => {
+    app.waiting = false;
+    if (m.error) toast(m.error);
+    app.state = m.state;
+    if (!$('#result').open || m.state.winner !== null) render();
+  });
+  guest.on('closed', () => {
+    toast('L’hôte a quitté la partie');
+    app.online = null; app.state = null;
+    resetOnline();
+    show('online');
+  });
+  guest.on('error', (msg) => toast(msg));
+});
+
+// Lien d'invitation : ?join=CODE
+const joinParam = new URLSearchParams(location.search).get('join');
+if (joinParam) {
+  resetOnline();
+  $('#join-code').value = joinParam.toUpperCase().slice(0, 5);
+  show('online');
+  history.replaceState({ screen: 'online' }, '', location.pathname);
+  ($('#my-name').value ? $('#join-btn') : $('#my-name')).focus();
+}
