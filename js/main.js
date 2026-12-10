@@ -1,6 +1,7 @@
 import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } from './engine.js';
 import { Board, paintPawn } from './board.js';
 import { Host, Guest } from './net.js';
+import { BOTS, botByElo } from './bot.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -16,6 +17,8 @@ const app = {
   history: [],      // pour « annuler » en local
   online: null,     // { role: 'host'|'guest', net, seat }
   localMode: store.get('localMode', 'classic'),
+  localBots: store.get('localBots', []), // Elo du bot de chaque place, ou null pour un humain
+  bots: [],                               // bots de la partie en cours
   onlineMode: 'classic',
 };
 
@@ -41,7 +44,13 @@ history.replaceState({ screen: 'home' }, '', location.href);
 
 $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
   const to = b.dataset.go;
-  if (to === 'local') renderLocalSetup();
+  if (to === 'bot') {
+    // Raccourci : moi contre un bot, au niveau choisi la dernière fois.
+    if (MODES[app.localMode].players !== 2) { app.localMode = 'classic'; store.set('localMode', 'classic'); }
+    if (!app.localBots.slice(0, 2).some(Boolean)) app.localBots = [null, 1200];
+    store.set('localBots', app.localBots);
+  }
+  if (to === 'local' || to === 'bot') { renderLocalSetup(); show('local'); return; }
   if (to === 'online') resetOnline();
   show(to);
 }));
@@ -118,21 +127,81 @@ function renderLocalSetup() {
   renderModes($('#local-modes'), app.localMode, (id) => { app.localMode = id; store.set('localMode', id); renderLocalSetup(); });
   const n = MODES[app.localMode].players;
   const names = store.get('localNames', []);
-  $('#local-names').innerHTML = Array.from({ length: n }, (_, i) => `
+  $('#local-names').innerHTML = Array.from({ length: n }, (_, i) => {
+    const elo = app.localBots[i] || null;
+    return `
     <div class="name-row">
       <span class="swatch" style="--pc:${COLORS[i]}"></span>
-      <input data-i="${i}" maxlength="16" aria-label="Nom du joueur ${i + 1}" placeholder="Joueur ${i + 1}" value="${esc(names[i] || '')}">
-    </div>`).join('');
+      <input data-i="${i}" maxlength="16" aria-label="Nom du joueur ${i + 1}" placeholder="Joueur ${i + 1}"
+        value="${esc(elo ? botName(elo) : names[i] || '')}" ${elo ? 'disabled' : ''}>
+      <div class="select">
+        <select data-i="${i}" aria-label="Qui joue la place ${i + 1}">
+          <option value="">Humain</option>
+          ${BOTS.map((b) => `<option value="${b.elo}" ${b.elo === elo ? 'selected' : ''}>Bot ${b.elo}</option>`).join('')}
+        </select>
+      </div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('#local-names select').forEach((sel) => sel.addEventListener('change', () => {
+    // Garde les noms déjà tapés avant de redessiner.
+    const saved = store.get('localNames', []);
+    document.querySelectorAll('#local-names input:not(:disabled)').forEach((inp) => { saved[+inp.dataset.i] = inp.value.trim(); });
+    store.set('localNames', saved);
+    app.localBots[+sel.dataset.i] = sel.value ? Number(sel.value) : null;
+    store.set('localBots', app.localBots);
+    renderLocalSetup();
+  }));
 }
 
+function botName(elo) { return `${botByElo(elo).name} ${elo}`; }
+
 $('#local-start').addEventListener('click', () => {
-  const names = $$('#local-names input').map((inp) => inp.value.trim());
+  const n = MODES[app.localMode].players;
+  const bots = Array.from({ length: n }, (_, i) => app.localBots[i] || null);
+  const names = [...document.querySelectorAll('#local-names input')].map((inp) => inp.value.trim());
   const saved = store.get('localNames', []);
-  names.forEach((v, i) => { saved[i] = v; });
+  names.forEach((v, i) => { if (!bots[i]) saved[i] = v; });
   store.set('localNames', saved);
   app.online = null;
-  startGame(newGame({ mode: app.localMode, names: names.map((v, i) => v || `Joueur ${i + 1}`) }));
+  app.bots = bots;
+  startGame(newGame({ mode: app.localMode, names: names.map((v, i) => (bots[i] ? botName(bots[i]) : v || `Joueur ${i + 1}`)) }));
 });
+
+// ---------- Bots ----------
+let worker = null, botJob = 0;
+function botWorker() {
+  if (worker !== null) return worker;
+  try { worker = new Worker(new URL('./bot-worker.js', import.meta.url), { type: 'module' }); }
+  catch { worker = false; }
+  return worker;
+}
+function isBot(i) { return !app.online && !!app.bots[i]; }
+function humans() { return app.state ? app.state.players.map((_, i) => i).filter((i) => !isBot(i)) : []; }
+
+function maybeBotTurn() {
+  const s = app.state;
+  if (!s || s.winner !== null || !isBot(s.turn)) return;
+  const job = ++botJob, seat = s.turn, ply = s.ply, started = performance.now();
+  const done = (action) => {
+    if (job !== botJob || !app.state || app.state.ply !== ply) return; // partie quittée ou rejouée entre-temps
+    const wait = Math.max(0, 550 - (performance.now() - started)); // un petit temps de réflexion visible
+    setTimeout(() => {
+      if (job !== botJob || !app.state || app.state.ply !== ply) return;
+      let next;
+      try { next = apply(app.state, action, seat); }
+      catch { const m = legalMoves(app.state)[0]; next = apply(app.state, { type: 'move', r: m.r, c: m.c }, seat); }
+      app.state = next;
+      render();
+    }, wait);
+  };
+  const w = botWorker();
+  if (w) {
+    w.onmessage = (e) => { if (e.data.id === job) done(e.data.action); };
+    w.postMessage({ id: job, state: s, seat, elo: app.bots[seat] });
+  } else {
+    import('./bot.js').then(({ think }) => setTimeout(() => done(think(s, seat, app.bots[seat])), 30));
+  }
+}
 
 // ---------- Plateau ----------
 const board = new Board($('#board'), {
@@ -146,7 +215,13 @@ const board = new Board($('#board'), {
 });
 
 function mySeat() { return app.online ? app.online.seat : app.state.turn; }
-function canAct() { return app.state && app.state.winner === null && (!app.online || app.online.seat === app.state.turn) && !app.waiting; }
+function canAct() { return app.state && app.state.winner === null && (!app.online || app.online.seat === app.state.turn) && !app.waiting && !isBot(app.state.turn); }
+// La place vue en bas de l'écran : la mienne en ligne, sinon le seul humain face aux bots.
+function viewSeat() {
+  if (app.online) return app.online.seat;
+  const h = humans();
+  return h.length === 1 ? h[0] : 0;
+}
 
 function rotationFor(seat) {
   const p = app.state.players[seat], m = app.state.size - 1;
@@ -161,7 +236,9 @@ function startGame(state) {
   app.history = [];
   app.waiting = false;
   $('#result').open && $('#result').close();
-  board.setRotation(app.online ? rotationFor(app.online.seat) : 0);
+  botJob++;
+  if (app.online) app.bots = [];
+  board.setRotation(app.online || humans().length === 1 ? rotationFor(viewSeat()) : 0);
   setTool(null);
   $('#game-title').textContent = MODES[state.mode].name;
   if ($('#game').hidden) show('game');
@@ -196,22 +273,23 @@ function render() {
   board.render(s, { interactive, moves: interactive ? legalMoves(s) : [] });
   renderPlayers();
   renderStatus();
-  const me = s.players[app.online ? app.online.seat : s.turn];
+  const me = s.players[app.online ? app.online.seat : isBot(s.turn) ? viewSeat() : s.turn];
   const noWall = !interactive || me.walls === 0;
   $('#tool-h').disabled = noWall;
   $('#tool-v').disabled = noWall;
   if (noWall && board.tool) setTool(null, true);
   if (s.winner !== null) setTimeout(showResult, 650);
+  else maybeBotTurn();
 }
 
 function renderPlayers() {
   const s = app.state;
   const dist = distances(s);
-  const bottomSeat = app.online ? app.online.seat : 0;
+  const bottomSeat = viewSeat();
   const chip = (p, i) => {
     const left = Array.from({ length: MODES[s.mode].walls }, (_, k) => `<i class="${k < p.walls ? '' : 'used'}"></i>`).join('');
     const isTurn = s.winner === null ? s.turn === i : s.winner === i;
-    const you = app.online && i === app.online.seat ? ' (toi)' : '';
+    const you = (app.online && i === app.online.seat) || (!app.online && humans().length === 1 && i === bottomSeat && app.bots.some(Boolean)) ? ' (toi)' : '';
     return `<div class="chip ${isTurn ? 'is-turn' : 'is-idle'}" style="--pc:${p.color}">
       <span class="swatch"></span>
       <span class="chip-text">
@@ -236,13 +314,14 @@ function renderStatus(ghost) {
   const p = s.players[s.turn];
   if (app.online && app.online.seat !== s.turn) { el.innerHTML = `Au tour de <strong>${esc(p.name)}</strong>…`; return; }
   if (app.waiting) { el.textContent = 'Envoi du coup…'; return; }
+  if (isBot(s.turn)) { el.innerHTML = `<strong>${esc(p.name)}</strong> réfléchit…`; return; }
   if (board.tool) {
     if (ghost?.problem) { el.classList.add('is-bad'); el.textContent = ghost.problem; return; }
     if (ghost) { el.textContent = board.lastType === 'mouse' ? 'Clique pour poser le mur' : 'Touche encore pour poser le mur'; return; }
     el.textContent = `Touche un couloir · ${p.walls} mur${p.walls > 1 ? 's' : ''} restant${p.walls > 1 ? 's' : ''}`;
     return;
   }
-  el.innerHTML = app.online ? '<strong>À toi de jouer</strong>' : `Au tour de <strong>${esc(p.name)}</strong>`;
+  el.innerHTML = app.online || humans().length === 1 ? '<strong>À toi de jouer</strong>' : `Au tour de <strong>${esc(p.name)}</strong>`;
 }
 
 // tool : null (avancer, toujours possible) | 'h' | 'v'
@@ -276,10 +355,11 @@ function showResult() {
   const s = app.state;
   if (!s || s.winner === null || $('#result').open) return;
   const w = s.players[s.winner];
-  const mine = app.online && app.online.seat === s.winner;
+  const solo = !app.online && humans().length === 1 && app.bots.some(Boolean);
+  const mine = (app.online || solo) && viewSeat() === s.winner;
   paintPawn($('#result-pawn'), w.color);
-  $('#result-title').textContent = app.online ? (mine ? 'Victoire' : 'Défaite') : `${w.name} gagne`;
-  $('#result-sub').textContent = app.online && !mine
+  $('#result-title').textContent = app.online || solo ? (mine ? 'Victoire' : 'Défaite') : `${w.name} gagne`;
+  $('#result-sub').textContent = (app.online || solo) && !mine
     ? `${w.name} est arrivé en premier, en ${Math.ceil(s.ply / s.players.length)} tours`
     : `Arrivée en ${Math.ceil(s.ply / s.players.length)} tours`;
   $('#rematch').textContent = app.online?.role === 'guest' ? 'Proposer une revanche' : 'Rejouer';
@@ -302,6 +382,7 @@ $('#game-quit').addEventListener('click', askQuit);
 $('#quit-yes').addEventListener('click', () => { $('#confirm-quit').close(); goHome(); });
 
 function goHome() {
+  botJob++;
   leaveOnline();
   app.state = null;
   show('home');

@@ -68,8 +68,8 @@ export function newGame({ mode = 'classic', size = 9, names = [] } = {}) {
   return { mode: def.id, size, players, walls: [], turn: 0, winner: null, ply: 0, last: null };
 }
 
-const key = (o, r, c) => `${o}${r},${c}`;
-function wallSet(state) {
+export const key = (o, r, c) => `${o}${r},${c}`;
+export function wallSet(state) {
   const s = new Set();
   for (const w of state.walls) s.add(key(w.o, w.r, w.c));
   return s;
@@ -78,7 +78,7 @@ function wallSet(state) {
 const inside = (size, r, c) => r >= 0 && c >= 0 && r < size && c < size;
 
 // Vrai si un mur empêche de passer de (r1,c1) à la case voisine (r2,c2).
-function blocked(ws, r1, c1, r2, c2) {
+export function blocked(ws, r1, c1, r2, c2) {
   if (r2 === r1 + 1) return ws.has(key('h', r1, c1)) || ws.has(key('h', r1, c1 - 1));
   if (r2 === r1 - 1) return ws.has(key('h', r2, c1)) || ws.has(key('h', r2, c1 - 1));
   if (c2 === c1 + 1) return ws.has(key('v', r1, c1)) || ws.has(key('v', r1 - 1, c1));
@@ -91,7 +91,7 @@ export function atGoal(p, r = p.r, c = p.c) {
 }
 
 // Longueur du plus court chemin vers l'objectif (pions ignorés), -1 si impossible.
-function distance(size, ws, p) {
+export function distance(size, ws, p) {
   const seen = new Uint8Array(size * size);
   let q = [[p.r, p.c]], d = 0;
   seen[p.r * size + p.c] = 1;
@@ -117,8 +117,11 @@ export function distances(state) {
 }
 
 export function legalMoves(state, i = state.turn) {
-  const { size, players } = state;
-  const ws = wallSet(state);
+  return movesWith(state.size, wallSet(state), state.players, i);
+}
+
+// Déplacements possibles du joueur i, avec un ensemble de murs déjà construit (utilisé par les bots).
+export function movesWith(size, ws, players, i) {
   const me = players[i];
   const taken = (r, c) => players.some((p, j) => j !== i && p.r === r && p.c === c);
   const out = [];
@@ -139,6 +142,14 @@ export function legalMoves(state, i = state.turn) {
 }
 
 // Renvoie null si le mur est autorisé, sinon la raison (en français).
+// Le mur tient-il sur le plateau sans croiser ni chevaucher un autre mur ?
+export function wallFits(size, ws, w) {
+  if (w.r < 0 || w.c < 0 || w.r > size - 2 || w.c > size - 2) return false;
+  if (ws.has(key('h', w.r, w.c)) || ws.has(key('v', w.r, w.c))) return false;
+  if (w.o === 'h') return !ws.has(key('h', w.r, w.c - 1)) && !ws.has(key('h', w.r, w.c + 1));
+  return !ws.has(key('v', w.r - 1, w.c)) && !ws.has(key('v', w.r + 1, w.c));
+}
+
 export function wallProblem(state, w, i = state.turn) {
   const { size } = state;
   if (state.players[i].walls <= 0) return 'Plus de murs disponibles';

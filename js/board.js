@@ -216,7 +216,8 @@ export class Board {
     state.players.forEach((p, i) => {
       const g = this.pawns[i] ||= drawPawn(this.gPawns, p.color);
       setPawnColor(g, p.color);
-      g.style.transform = `translate(${pos(p.c) + CELL / 2}px, ${pos(p.r) + CELL / 2}px)`;
+      // Le pion tourne à l'inverse du plateau : la lumière vient toujours d'en haut à gauche.
+      g.style.transform = `translate(${pos(p.c) + CELL / 2}px, ${pos(p.r) + CELL / 2}px) rotate(${-this.rotation}deg)`;
       g.classList.toggle('is-turn', interactive && state.winner === null && state.turn === i);
     });
     this.pawns.slice(state.players.length).forEach((g) => g.remove());
