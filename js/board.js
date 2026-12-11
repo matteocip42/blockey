@@ -133,13 +133,20 @@ function wallFill(color, o) {
   return `url(#${id})`;
 }
 
-// Un mur : peint en entier de la couleur de celui qui l'a posé (en bois s'il est neutre).
+// Un mur : bloc dans la matière choisie à l'Atelier, avec une large bande de la couleur
+// de celui qui l'a posé sur presque toute sa longueur.
 function drawWall(parent, w, color, cls = '') {
   const r = wallRect(w);
   const g = el('g', { class: 'bk-wall ' + cls }, parent);
-  el('rect', { ...r, rx: 0.8, fill: color ? wallFill(color, w.o) : `url(#bk-walnut-${w.o})`, filter: 'url(#bk-lift)',
-    stroke: color ? shade(color, -0.55) : 'none', 'stroke-width': 0.2 }, g);
-  el('rect', { x: r.x + 0.25, y: r.y + 0.2, width: r.width - 0.5, height: r.height - 0.4, rx: 0.5, fill: 'none', stroke: 'rgba(255,255,255,.28)', 'stroke-width': 0.2 }, g);
+  el('rect', { ...r, rx: 0.8, fill: `url(#bk-walnut-${w.o})`, filter: 'url(#bk-lift)' }, g);
+  el('rect', { x: r.x + 0.25, y: r.y + 0.2, width: r.width - 0.5, height: r.height - 0.4, rx: 0.5, fill: 'none', stroke: 'rgba(255,220,180,.16)', 'stroke-width': 0.2 }, g);
+  if (color) {
+    const end = 1.6, th = (w.o === 'h' ? r.height : r.width) * 0.5;
+    const band = w.o === 'h'
+      ? { x: r.x + end, y: r.y + (r.height - th) / 2, width: r.width - 2 * end, height: th }
+      : { x: r.x + (r.width - th) / 2, y: r.y + end, width: th, height: r.height - 2 * end };
+    el('rect', { ...band, rx: th / 2, fill: wallFill(color, w.o), stroke: shade(color, -0.5), 'stroke-width': 0.15 }, g);
+  }
   return g;
 }
 
