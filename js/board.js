@@ -54,14 +54,41 @@ function sharedDefs() {
   return defs;
 }
 
-// Dégradé laqué d'un pion, créé une fois par couleur.
+// Style choisi dans l'Atelier : bois du plateau, bois des murs, finition des pions.
+let finish = 'laque';
+export function setSkin({ board, cell, grain, tex, tint, walls, finish: f }) {
+  const d = sharedDefs();
+  if (tex) {
+    const turb = d.querySelector('#bk-grain feTurbulence');
+    turb.setAttribute('baseFrequency', tex.freq);
+    turb.setAttribute('numOctaves', tex.oct);
+    d.querySelector('#bk-grain feColorMatrix').setAttribute('values', tex.matrix);
+    document.documentElement.style.setProperty('--bk-blend', tex.blend);
+  }
+  document.documentElement.style.setProperty('--theme-tint', tint || 'transparent');
+  const paint = (id, cols) => d.querySelectorAll(`#${id} stop`).forEach((st, i) => st.setAttribute('stop-color', cols[i]));
+  if (board) paint('bk-maple', board);
+  if (walls) { paint('bk-walnut-h', walls); paint('bk-walnut-v', walls); }
+  const root = document.documentElement.style;
+  if (cell) root.setProperty('--bk-cell', cell);
+  if (grain !== undefined) root.setProperty('--bk-grain', grain);
+  if (f) {
+    finish = f;
+    document.documentElement.dataset.finish = f;
+  }
+}
+
+// Dégradé d'un pion, créé une fois par couleur et par finition.
+const FINISH_STOPS = {
+  laque: [[0, 0.42], [0.5, 0], [1, -0.38]],
+  mat: [[0, 0.14], [0.6, 0], [1, -0.22]],
+  metal: [[0, 0.75], [0.3, 0.1], [0.55, -0.4], [0.8, 0.05], [1, -0.5]],
+};
 function lacquer(color) {
-  const id = 'bk-lq-' + color.slice(1);
+  const id = `bk-lq-${finish}-${color.slice(1)}`;
   if (!document.getElementById(id)) {
     const g = el('radialGradient', { id, cx: '.36', cy: '.32', r: '.78' }, sharedDefs());
-    el('stop', { offset: '0', 'stop-color': shade(color, 0.42) }, g);
-    el('stop', { offset: '.5', 'stop-color': color }, g);
-    el('stop', { offset: '1', 'stop-color': shade(color, -0.38) }, g);
+    for (const [o, t] of FINISH_STOPS[finish]) el('stop', { offset: String(o), 'stop-color': t ? shade(color, t) : color }, g);
   }
   return `url(#${id})`;
 }
@@ -97,13 +124,13 @@ function drawPawn(parent, color) {
   el('circle', { r: 4, stroke: shade(color, -0.5), 'stroke-width': 0.25 }, body);
   el('circle', { r: 2.75, fill: 'none', stroke: shade(color, -0.45), 'stroke-width': 0.3, opacity: 0.55 }, body);
   el('circle', { r: 2.2 }, body);
-  el('ellipse', { cx: -1.15, cy: -1.35, rx: 1.25, ry: 0.7, fill: '#fff', opacity: 0.42, transform: 'rotate(-32 -1.15 -1.35)' }, g);
+  el('ellipse', { cx: -1.15, cy: -1.35, rx: 1.25, ry: 0.7, fill: '#fff', opacity: 0.42, transform: 'rotate(-32 -1.15 -1.35)', class: 'bk-gloss' }, g);
   return outer;
 }
 
 function setPawnColor(g, color) {
-  if (g.dataset.color === color) return;
-  g.dataset.color = color;
+  if (g.dataset.color === color + finish) return;
+  g.dataset.color = color + finish;
   const [base, groove, knob] = g.querySelectorAll('.bk-pawn-body circle');
   base.setAttribute('fill', lacquer(color));
   base.setAttribute('stroke', shade(color, -0.5));
@@ -144,7 +171,7 @@ export class Board {
     el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, fill: 'url(#bk-maple)', filter: 'url(#bk-slab)' }, this.root);
     const cells = el('g', { filter: 'url(#bk-carve)' }, this.root);
     for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
-      el('rect', { x: pos(c), y: pos(r), width: CELL, height: CELL, rx: 1.1, fill: '#b98549' }, cells);
+      el('rect', { x: pos(c), y: pos(r), width: CELL, height: CELL, rx: 1.1, fill: '#b98549', class: 'bk-cell' }, cells);
     }
     el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, filter: 'url(#bk-grain)', opacity: 0.4, class: 'bk-grain' }, this.root);
     el('rect', { x: 0.25, y: 0.25, width: total - 0.5, height: total - 0.5, rx: 3.2, fill: 'none', stroke: 'rgba(255,236,205,.4)', 'stroke-width': 0.35 }, this.root);

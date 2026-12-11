@@ -64,8 +64,9 @@
             <button class="btn btn-secondary" data-go="bot">Contre un bot</button>
             <button class="btn btn-secondary" data-go="online">Avec des amis</button>
             <button class="btn btn-secondary" data-go="local">Sur ce téléphone</button>
+            <button class="btn btn-secondary btn-atelier" data-go="atelier"><span class="atelier-dot" id="atelier-dot" aria-hidden="true"></span>Atelier</button>
+            <button class="btn btn-ghost" data-open="rules">Règles du jeu</button>
           </div>
-          <button class="btn btn-ghost home-rules" data-open="rules">Règles du jeu</button>
         </div>
       </div>
     </section>
@@ -202,6 +203,27 @@
       </div>
     </section>
 
+    <!-- ATELIER -->
+    <section class="screen" id="atelier" data-screen hidden>
+      <header class="topbar">
+        <button class="icon-btn" data-back aria-label="Retour"><svg class="ico"><use href="#i-back"/></svg></button>
+        <h2>Atelier</h2>
+        <span class="topbar-spacer"></span>
+      </header>
+      <div class="page">
+        <div class="atelier-preview"><svg class="board" id="atelier-board" role="img" aria-label="Aperçu de ton style"></svg></div>
+        <h3 class="label">Thème du plateau</h3>
+        <div class="swatches" id="sw-board" role="radiogroup" aria-label="Thème du plateau"></div>
+        <h3 class="label">Murs</h3>
+        <div class="swatches" id="sw-walls" role="radiogroup" aria-label="Bois des murs"></div>
+        <h3 class="label">Ton pion</h3>
+        <div class="swatches swatches-round" id="sw-color" role="radiogroup" aria-label="Couleur de ton pion"></div>
+        <h3 class="label">Finition</h3>
+        <div class="swatches swatches-round" id="sw-finish" role="radiogroup" aria-label="Finition des pions"></div>
+        <p class="hint">Gagne des niveaux, des étoiles du parcours et des séries de défis pour débloquer de nouveaux styles. Ta couleur s’applique quand tu joues seul, contre les bots ou en ligne</p>
+      </div>
+    </section>
+
     <!-- PARTIE -->
     <section class="screen game" id="game" data-screen hidden>
       <header class="topbar">
@@ -233,6 +255,7 @@
     <h2 id="result-title">Victoire</h2>
     <p class="muted" id="result-sub"></p>
     <div class="result-stars" id="result-stars" hidden></div>
+    <p class="unlock" id="result-unlock" hidden></p>
     <div class="xp" id="result-xp" hidden>
       <div class="xp-row"><span id="xp-level">Niveau 1</span><span id="xp-gain"></span></div>
       <div class="lvl-bar lvl-bar-lg"><i id="xp-bar"></i></div>

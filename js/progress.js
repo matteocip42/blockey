@@ -138,3 +138,99 @@ export function tierOf(elo) {
 // ---------- Statistiques ----------
 export const stats = () => get('stats', { played: 0, won: 0 });
 export function countGame(won) { const s = stats(); s.played++; if (won) s.won++; set('stats', s); }
+
+// ---------- Atelier : styles à débloquer ----------
+// need : { lvl } niveau du joueur, { stars } étoiles du parcours, { streak } meilleure série du défi.
+// Textures du plateau : un bruit SVG réglé différemment pour chaque thème.
+const TEX = {
+  wood: { freq: '0.012 0.42', oct: 3, matrix: '0 0 0 0 .32  0 0 0 0 .17  0 0 0 0 .05  1.4 0 0 0 -.55', blend: 'multiply' },
+  sand: { freq: '0.006 0.07', oct: 2, matrix: '0 0 0 0 .55  0 0 0 0 .33  0 0 0 0 .12  1.3 0 0 0 -.55', blend: 'multiply' },
+  moss: { freq: '0.09', oct: 3, matrix: '0 0 0 0 .08  0 0 0 0 .2  0 0 0 0 .04  1.5 0 0 0 -.55', blend: 'multiply' },
+  waves: { freq: '0.05 0.012', oct: 2, matrix: '0 0 0 0 .8  0 0 0 0 .95  0 0 0 0 1  2.4 0 0 0 -1.15', blend: 'screen' },
+  stars: { freq: '0.8', oct: 1, matrix: '0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  16 0 0 0 -11.6', blend: 'screen' },
+  frost: { freq: '0.45', oct: 2, matrix: '0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  3 0 0 0 -1.55', blend: 'screen' },
+  lava: { freq: '0.035 0.05', oct: 4, matrix: '0 0 0 0 1  0 0 0 0 .4  0 0 0 0 .08  12 0 0 0 -7.4', blend: 'screen' },
+  none: { freq: '0.01', oct: 1, matrix: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 0', blend: 'normal' },
+};
+// Thèmes du plateau. deco : motif CSS ajouté à la vignette de l'Atelier.
+export const WOODS = [
+  { id: 'erable', name: 'Érable', board: ['#dcb278', '#cf9f62', '#bf8c51'], cell: '#b98549', grain: 0.4, tex: TEX.wood },
+  { id: 'ocean', name: 'Océan', board: ['#3a8ea3', '#287389', '#1b586c'], cell: '#14485a', grain: 0.75, tex: TEX.waves, tint: 'rgba(40, 140, 170, .16)',
+    deco: 'repeating-radial-gradient(circle at 30% 130%, transparent 0 7px, rgba(255,255,255,.16) 7px 8px)' },
+  { id: 'chene', name: 'Chêne', board: ['#d9c08e', '#c9ad78', '#b59766'], cell: '#a88d5e', grain: 0.36, tex: TEX.wood, need: { lvl: 2 } },
+  { id: 'espace', name: 'Espace', board: ['#2a3158', '#1c2142', '#11142c'], cell: '#0b0e22', grain: 0.95, tex: TEX.stars, tint: 'rgba(80, 90, 200, .14)', need: { lvl: 3 },
+    deco: 'radial-gradient(1.2px 1.2px at 18% 28%, #fff, transparent), radial-gradient(1px 1px at 72% 62%, #fff, transparent), radial-gradient(1px 1px at 44% 82%, #fffa, transparent), radial-gradient(1.4px 1.4px at 86% 18%, #fff, transparent)' },
+  { id: 'foret', name: 'Forêt', board: ['#6a8a4e', '#56723f', '#425a31'], cell: '#334826', grain: 0.5, tex: TEX.moss, tint: 'rgba(90, 140, 70, .12)', need: { stars: 3 } },
+  { id: 'cerisier', name: 'Cerisier', board: ['#cf8a5c', '#bb744b', '#a2603c'], cell: '#93533a', grain: 0.42, tex: TEX.wood, need: { stars: 6 } },
+  { id: 'glace', name: 'Glace', board: ['#e8f4fa', '#d2e6f0', '#b9d4e4'], cell: '#a6c4d7', grain: 0.6, tex: TEX.frost, tint: 'rgba(170, 210, 235, .12)', need: { streak: 2 } },
+  { id: 'noyer', name: 'Noyer', board: ['#8e6646', '#795540', '#62442f'], cell: '#583b27', grain: 0.45, tex: TEX.wood, need: { lvl: 4 } },
+  { id: 'desert', name: 'Désert', board: ['#ecc88e', '#ddb173', '#c99a5c'], cell: '#c38c52', grain: 0.5, tex: TEX.sand, tint: 'rgba(230, 170, 90, .12)', need: { stars: 12 },
+    deco: 'repeating-linear-gradient(170deg, transparent 0 6px, rgba(150,90,30,.18) 6px 8px)' },
+  { id: 'bouleau', name: 'Bouleau', board: ['#efdfc1', '#e4cfa9', '#d4bc93'], cell: '#c8ac80', grain: 0.26, tex: TEX.wood, need: { streak: 3 } },
+  { id: 'ebene', name: 'Ébène', board: ['#4d423a', '#3d342e', '#2d2622'], cell: '#231c18', grain: 0.5, tex: TEX.wood, need: { lvl: 6 } },
+  { id: 'volcan', name: 'Volcan', board: ['#3d2c27', '#2c1f1b', '#1d1412'], cell: '#140d0b', grain: 0.5, tex: TEX.lava, tint: 'rgba(230, 90, 40, .14)', need: { lvl: 8 },
+    deco: 'radial-gradient(circle at 30% 70%, rgba(255,110,40,.55), transparent 30%), radial-gradient(circle at 75% 30%, rgba(255,140,50,.4), transparent 25%)' },
+  { id: 'bonbon', name: 'Bonbon', board: ['#f7cadb', '#f0b3c9', '#e69bb7'], cell: '#d9809f', grain: 0, tex: TEX.none, tint: 'rgba(240, 160, 200, .12)', need: { stars: 18 } },
+];
+export const THEMES = WOODS;
+export const WALL_WOODS = [
+  { id: 'noyer', name: 'Noyer', wood: ['#7a5232', '#5a3a22', '#3b2414'] },
+  { id: 'corail', name: 'Corail', wood: ['#f2906f', '#d96b50', '#b04c37'], need: { stars: 3 } },
+  { id: 'erable', name: 'Érable', wood: ['#e6c48e', '#cfa66c', '#ad8450'], need: { lvl: 2 } },
+  { id: 'acier', name: 'Acier', wood: ['#c3cad4', '#8e98a6', '#5c6573'], need: { lvl: 3 } },
+  { id: 'ebene', name: 'Ébène', wood: ['#4c423a', '#2f2823', '#1a1512'], need: { lvl: 5 } },
+  { id: 'cerisier', name: 'Cerisier', wood: ['#b86e45', '#955132', '#6f3a21'], need: { stars: 9 } },
+  { id: 'glace', name: 'Glace', wood: ['#f6fcff', '#d3e9f4', '#a8cadf'], need: { streak: 3 } },
+  { id: 'basalte', name: 'Basalte', wood: ['#605a56', '#3e3a38', '#221f1e'], need: { lvl: 7 } },
+  { id: 'menthe', name: 'Menthe', wood: ['#c4f2e0', '#93dec2', '#62c19e'], need: { stars: 18 } },
+  { id: 'bouleau', name: 'Bouleau', wood: ['#f2e5c9', '#ddc9a2', '#bfa77e'], need: { streak: 5 } },
+];
+export const PAWN_COLORS = [
+  { id: 'rouge', name: 'Rouge', color: '#D2553F' },
+  { id: 'bleu', name: 'Bleu', color: '#3C7DC2' },
+  { id: 'vert', name: 'Vert', color: '#4E9A52' },
+  { id: 'creme', name: 'Crème', color: '#E6DDCB' },
+  { id: 'moutarde', name: 'Moutarde', color: '#D9A43A', need: { lvl: 2 } },
+  { id: 'prune', name: 'Prune', color: '#7D4A8C', need: { lvl: 3 } },
+  { id: 'turquoise', name: 'Turquoise', color: '#2E9C97', need: { stars: 9 } },
+  { id: 'corail', name: 'Corail', color: '#E9785F', need: { streak: 3 } },
+  { id: 'nuit', name: 'Nuit', color: '#2B3442', need: { lvl: 6 } },
+  { id: 'or', name: 'Or', color: '#C9A13B', need: { stars: 30 } },
+];
+export const FINISHES = [
+  { id: 'laque', name: 'Laqué' },
+  { id: 'mat', name: 'Mat', need: { lvl: 2 } },
+  { id: 'metal', name: 'Métal', need: { lvl: 5 } },
+];
+
+export function needText(need) {
+  if (!need) return '';
+  if (need.lvl) return `Niveau ${need.lvl}`;
+  if (need.stars) return `${need.stars} étoiles`;
+  return `Série de ${need.streak} jours`;
+}
+export function isUnlocked(item) {
+  const n = item.need;
+  if (!n) return true;
+  if (n.lvl) return levelOf(xp()).lvl >= n.lvl;
+  if (n.stars) return totalStars() >= n.stars;
+  return bestStreak() >= n.streak;
+}
+const CATALOG = [['Thème', WOODS], ['Murs', WALL_WOODS], ['Pion', PAWN_COLORS], ['Finition', FINISHES]];
+// Liste lisible de ce qui est débloqué, pour annoncer les nouveautés.
+export function unlockedList() {
+  return CATALOG.flatMap(([kind, list]) => list.filter(isUnlocked).map((it) => `${kind} ${it.name}`));
+}
+
+const DEFAULT_LOOK = { board: 'erable', walls: 'noyer', color: null, finish: 'laque' };
+export function look() {
+  const l = { ...DEFAULT_LOOK, ...get('look', {}) };
+  // Un style qui ne serait plus débloqué revient au style de base.
+  const ok = (list, id) => list.find((x) => x.id === id && isUnlocked(x));
+  if (!ok(WOODS, l.board)) l.board = 'erable';
+  if (!ok(WALL_WOODS, l.walls)) l.walls = 'noyer';
+  if (!ok(FINISHES, l.finish)) l.finish = 'laque';
+  if (l.color && !PAWN_COLORS.some((c) => c.color === l.color && isUnlocked(c))) l.color = null;
+  return l;
+}
+export function setLook(patch) { set('look', { ...look(), ...patch }); }

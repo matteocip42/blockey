@@ -1,5 +1,5 @@
 import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } from './engine.js';
-import { Board, paintPawn } from './board.js';
+import { Board, paintPawn, setSkin } from './board.js';
 import { Host, Guest } from './net.js';
 import { BOTS, botByElo } from './bot.js';
 import * as ranked from './ranked.js';
@@ -30,6 +30,28 @@ const app = {
   resultShown: false,
 };
 
+// ---------- Style choisi dans l'Atelier ----------
+function applyLook() {
+  const l = prog.look();
+  const w = prog.WOODS.find((x) => x.id === l.board), mw = prog.WALL_WOODS.find((x) => x.id === l.walls);
+  setSkin({ board: w.board, cell: w.cell, grain: w.grain, tex: w.tex, tint: w.tint, walls: mw.wood, finish: l.finish });
+  document.documentElement.dataset.theme = w.id;
+}
+applyLook();
+
+// Donne ta couleur à ton pion ; celui qui l'avait prend la tienne.
+function colorize(state, seat) {
+  const mine = prog.look().color;
+  if (!mine || !state.players[seat] || state.players[seat].color === mine) return state;
+  const players = state.players.map((p) => ({ ...p }));
+  const other = players.findIndex((p, i) => i !== seat && p.color === mine);
+  if (other >= 0) players[other].color = players[seat].color;
+  players[seat].color = mine;
+  return { ...state, players };
+}
+// L'état tel qu'on l'affiche : ta couleur quand tu es le seul humain sur ce téléphone.
+function view(s) { return app.online || humans().length === 1 ? colorize(s, viewSeat()) : s; }
+
 // ---------- Navigation ----------
 function show(id, push = true) {
   $$('[data-screen]').forEach((s) => { s.hidden = s.id !== id; });
@@ -39,6 +61,7 @@ function show(id, push = true) {
   window.scrollTo(0, 0);
   if (id === 'home') renderHome();
   if (id === 'campaign') renderCampaign();
+  if (id === 'atelier') renderAtelier();
 }
 window.addEventListener('popstate', (e) => {
   const target = e.state?.screen || 'home';
@@ -63,7 +86,7 @@ $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
   }
   if (to === 'local' || to === 'bot') { renderLocalSetup(); show('local'); return; }
   if (to === 'ranked') { openRanked(); return; }
-  if (to === 'campaign') { show('campaign'); return; }
+  if (to === 'campaign' || to === 'atelier') { show(to); return; }
   if (to === 'online') resetOnline();
   show(to);
 }));
@@ -124,6 +147,7 @@ function renderModes(container, selected, onPick, { disabled = false } = {}) {
 $('#rules-modes').innerHTML = Object.values(MODES).map((m) => `<li><strong>${m.name}</strong> (${m.players} joueurs, ${m.walls} murs chacun) : ${m.desc}</li>`).join('');
 
 // ---------- Plateau de l'accueil : une partie en cours ----------
+let homeDemo, homeBoard;
 {
   const demo = newGame({ mode: 'classic', names: ['A', 'B'] });
   Object.assign(demo.players[0], { r: 5, c: 3, walls: 7 });
@@ -132,7 +156,9 @@ $('#rules-modes').innerHTML = Object.values(MODES).map((m) => `<li><strong>${m.n
     { r: 3, c: 4, o: 'h', p: 0 }, { r: 1, c: 2, o: 'v', p: 0 }, { r: 4, c: 1, o: 'h', p: 0 },
     { r: 4, c: 5, o: 'v', p: 1 }, { r: 5, c: 2, o: 'h', p: 1 },
   ];
-  new Board($('#home-board')).render(demo);
+  homeDemo = demo;
+  homeBoard = new Board($('#home-board'));
+  homeBoard.render(colorize(demo, 0));
 }
 
 // ---------- Partie locale ----------
@@ -317,7 +343,7 @@ function render() {
   playSounds(s);
   app.prevPos = s.players.map((p) => [p.r, p.c]);
   const interactive = canAct();
-  board.render(s, { interactive, moves: interactive ? legalMoves(s) : [] });
+  board.render(view(s), { interactive, moves: interactive ? legalMoves(s) : [] });
   renderPlayers();
   renderStatus();
   const me = s.players[app.online ? app.online.seat : isBot(s.turn) ? viewSeat() : s.turn];
@@ -330,7 +356,7 @@ function render() {
 }
 
 function renderPlayers() {
-  const s = app.state;
+  const s = view(app.state);
   const dist = distances(s);
   const bottomSeat = viewSeat();
   const chip = (p, i) => {
@@ -403,7 +429,9 @@ function showResult() {
   const s = app.state;
   if (!s || s.winner === null || $('#result').open || app.resultShown) return;
   app.resultShown = true;
-  const w = s.players[s.winner];
+  app.unlockBefore = prog.unlockedList();
+  $('#result-unlock').hidden = true;
+  const w = view(s).players[s.winner];
   const solo = !app.online && humans().length === 1 && app.bots.some(Boolean);
   $('#result-stars').hidden = true;
   $('#result-xp').hidden = true;
@@ -478,6 +506,12 @@ function showXp({ gained, before, after }) {
   bar.style.transition = '';
   setTimeout(() => { bar.style.width = `${(after.into / after.need) * 100}%`; }, 250);
   if (up) setTimeout(() => fx.level(), 900);
+  // Nouveaux styles gagnés pendant cette partie.
+  const had = new Set(app.unlockBefore || []);
+  const fresh = prog.unlockedList().filter((x) => !had.has(x));
+  const note = $('#result-unlock');
+  note.hidden = !fresh.length;
+  if (fresh.length) note.innerHTML = `<strong>Débloqué dans l’Atelier</strong> ${fresh.map(esc).join(', ')}`;
 }
 $('#rematch').addEventListener('click', () => {
   $('#result').close();
@@ -527,6 +561,9 @@ $$('.sound-btn').forEach((b) => b.addEventListener('click', () => { setSound(!so
 renderSoundButtons();
 
 function renderHome() {
+  if (homeBoard) homeBoard.render(colorize(homeDemo, 0));
+  const seen = new Set(store.get('seenUnlocks', []));
+  $('#atelier-dot').hidden = prog.unlockedList().every((x) => seen.has(x));
   const lv = prog.levelOf(prog.xp());
   $('#lvl-num').textContent = lv.lvl;
   $('#lvl-bar').style.width = `${(lv.into / lv.need) * 100}%`;
@@ -585,6 +622,46 @@ function renderCampaign() {
   }).join('');
   $$('#path .node').forEach((b) => b.addEventListener('click', () => openLevel(+b.dataset.level)));
   $('#path .is-next')?.scrollIntoView({ block: 'center' });
+}
+
+// ---------- Atelier ----------
+let atelierBoard;
+function renderAtelier() {
+  store.set('seenUnlocks', prog.unlockedList());
+  const l = prog.look();
+  const myColor = l.color || COLORS[0];
+  const swatch = (group, item, selected, inner) => {
+    const open = prog.isUnlocked(item);
+    return `<button class="sw ${open ? '' : 'is-locked'}" role="radio" aria-checked="${selected}" data-group="${group}" data-id="${item.id}" ${open ? '' : 'disabled'}>
+      ${inner}
+      <span class="sw-name">${esc(item.name)}</span>
+      ${open ? '' : `<span class="sw-need"><svg class="ico"><use href="#i-lock"/></svg>${esc(prog.needText(item.need))}</span>`}
+    </button>`;
+  };
+  const wood = (cols) => `<span class="sw-wood" style="--a:${cols[0]};--b:${cols[1]};--c:${cols[2]}"></span>`;
+  $('#sw-board').innerHTML = prog.WOODS.map((w) => swatch('board', w, w.id === l.board,
+    `<span class="sw-wood sw-board" style="--a:${w.board[0]};--b:${w.board[1]};--c:${w.board[2]};--cell:${w.cell};${w.deco ? `--deco:${w.deco}` : ''}"></span>`)).join('');
+  $('#sw-walls').innerHTML = prog.WALL_WOODS.map((w) => swatch('walls', w, w.id === l.walls, wood(w.wood))).join('');
+  $('#sw-color').innerHTML = prog.PAWN_COLORS.map((c) => swatch('color', c, c.color === myColor,
+    `<span class="sw-pawn" data-finish="${l.finish}" style="--pc:${c.color}"></span>`)).join('');
+  $('#sw-finish').innerHTML = prog.FINISHES.map((f) => swatch('finish', f, f.id === l.finish,
+    `<span class="sw-pawn" data-finish="${f.id}" style="--pc:${myColor}"></span>`)).join('');
+  $$('#atelier .sw').forEach((b) => b.addEventListener('click', () => {
+    const { group, id } = b.dataset;
+    if (group === 'color') prog.setLook({ color: prog.PAWN_COLORS.find((c) => c.id === id).color });
+    else prog.setLook({ [group]: id });
+    applyLook();
+    fx.move();
+    renderAtelier();
+  }));
+  // Aperçu : une petite partie en cours, avec tes murs et ceux d'un adversaire.
+  const demo = newGame({ mode: 'classic', names: ['Toi', 'Bot'] });
+  Object.assign(demo.players[0], { r: 5, c: 4 });
+  Object.assign(demo.players[1], { r: 3, c: 4 });
+  demo.walls = [{ r: 3, c: 3, o: 'h', p: 0 }, { r: 5, c: 5, o: 'v', p: 1 }, { r: 1, c: 1, o: 'v', p: 0 }, { r: 6, c: 2, o: 'h', p: 1 }];
+  demo.turn = 0;
+  atelierBoard ||= new Board($('#atelier-board'));
+  atelierBoard.render(colorize(demo, 0), { interactive: true, moves: legalMoves(demo) });
 }
 
 let pickedLevel = 0;
@@ -784,7 +861,7 @@ function showRankedResult() {
   const { game } = app.online, row = game.row, s = app.state;
   const seat = game.seat, won = s.winner === seat;
   const before = row.elo_before[seat], delta = row.elo_delta ? row.elo_delta[seat] : 0;
-  paintPawn($('#result-pawn'), s.players[s.winner].color);
+  paintPawn($('#result-pawn'), view(s).players[s.winner].color);
   $('#result-title').textContent = won ? 'Victoire' : 'Défaite';
   const how = { goal: won ? 'Arrivé en premier' : `${s.players[s.winner].name} est arrivé en premier`,
     time: won ? 'Ton adversaire n’a plus de temps' : 'Ta pendule est tombée',
