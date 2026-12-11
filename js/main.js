@@ -1,5 +1,5 @@
 import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } from './engine.js';
-import { Board, paintPawn, setSkin } from './board.js';
+import { Board, paintPawn, setSkin, goalFill } from './board.js';
 import { Host, Guest } from './net.js';
 import { BOTS, botByElo } from './bot.js';
 import * as ranked from './ranked.js';
@@ -124,8 +124,8 @@ function modePreview(id) {
   }
   for (const { goal, colors } of goals.values()) {
     if (goal.type === 'row') {
-      const y = goal.row === 0 ? 1.8 : W - 1.8 - 2.4, len = s * u - 2, seg = len / colors.length;
-      colors.forEach((col, i) => { out += `<rect x="${pad + 1 + i * seg + (i ? 1 : 0)}" y="${y}" width="${seg - (colors.length > 1 ? 1 : 0)}" height="2.4" rx="1.2" fill="${col}"/>`; });
+      const top = goal.row === 0, h = pad + u;
+      out += `<rect x="0" y="${top ? 0 : W - h}" width="${W}" height="${h}" rx="5" fill="${goalFill(colors)}" mask="url(#bk-fade-${top ? 'top' : 'bottom'})"/>`;
     } else {
       out += `<rect x="${pad + goal.c * u + 1}" y="${pad + goal.r * u + 1}" width="${u - 2}" height="${u - 2}" rx="1.2" fill="#5b3a20"/><circle cx="${pad + goal.c * u + u / 2}" cy="${pad + goal.r * u + u / 2}" r="2.6" fill="none" stroke="#d4ad63" stroke-width="1"/>`;
     }

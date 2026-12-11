@@ -50,8 +50,27 @@ function sharedDefs() {
     <filter id="bk-lift" x="-50%" y="-50%" width="200%" height="200%">
       <feDropShadow dx=".25" dy=".55" stdDeviation=".35" flood-color="#1a0d04" flood-opacity=".6"/>
     </filter>
-    <filter id="bk-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".6"/></filter>`;
+    <filter id="bk-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".6"/></filter>
+    <linearGradient id="bk-fade-g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="bk-fade-top" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#bk-fade-g)"/></mask>
+    <mask id="bk-fade-bottom" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#bk-fade-g)" transform="translate(0 1) scale(1 -1)"/></mask>`;
   return defs;
+}
+
+// Couleur d'une ligne d'arrivée : unie, ou passant d'un joueur à l'autre s'ils la partagent.
+export function goalFill(colors) {
+  if (colors.length === 1) return colors[0];
+  const id = 'bk-goal-' + colors.map((c) => c.slice(1)).join('-');
+  if (!document.getElementById(id)) {
+    const g = el('linearGradient', { id, x1: '0', y1: '0', x2: '1', y2: '0' }, sharedDefs());
+    colors.forEach((c, i) => {
+      el('stop', { offset: String(i / colors.length + 0.08), 'stop-color': c }, g);
+      el('stop', { offset: String((i + 1) / colors.length - 0.08), 'stop-color': c }, g);
+    });
+  }
+  return `url(#${id})`;
 }
 
 // Style choisi dans l'Atelier : bois du plateau, bois des murs, finition des pions.
@@ -218,10 +237,10 @@ export class Board {
     const last = this.size - 1;
     for (const { goal, colors } of groups.values()) {
       if (goal.type === 'row') {
-        const x0 = pos(0), len = pos(last) + CELL - x0;
-        const y = goal.row === 0 ? 1.5 : this.total - 1.5 - 1.3;
-        const seg = len / colors.length;
-        colors.forEach((col, i) => el('rect', { x: x0 + i * seg + (i ? 0.6 : 0), y, width: seg - (colors.length > 1 ? 0.6 : 0), height: 1.3, rx: 0.65, fill: col, class: 'bk-paint' }, this.gGoals));
+        // Un dégradé de la couleur du joueur sur toute la ligne d'arrivée, qui s'efface vers le centre.
+        const top = goal.row === 0, h = PAD + CELL + GAP;
+        el('rect', { x: 0, y: top ? 0 : this.total - h, width: this.total, height: h, rx: 3.4,
+          fill: goalFill(colors), mask: `url(#bk-fade-${top ? 'top' : 'bottom'})`, class: 'bk-paint' }, this.gGoals);
       } else {
         const x = pos(goal.c), y = pos(goal.r);
         el('rect', { x, y, width: CELL, height: CELL, rx: 1.1, fill: '#5b3a20', filter: 'url(#bk-carve)' }, this.gGoals);
