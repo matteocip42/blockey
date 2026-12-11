@@ -187,6 +187,27 @@ class Search {
 // Renvoie '★' (excellent), '!!' (très bon), '!' (bon), '?!' (moyen), '?' (nul), '??' (très nul) ou null (coup correct).
 const same = (a, b) => a.type === b.type && a.r === b.r && a.c === b.c && (a.type === 'move' || a.o === b.o);
 export const grade = (...a) => gradeFull(...a).grade;
+// Note chaque coup candidat de « seat » (pour fabriquer les énigmes).
+export function scoreRoots(state, seat, { depth = 4, budget = 1500 } = {}) {
+  const S = new Search(state, { topK: 12 });
+  const roots = S.candidates(seat, 18).map((x) => x.a);
+  S.deadline = performance.now() + budget;
+  let scores = null;
+  for (let d = 1; d <= depth; d++) {
+    try {
+      scores = roots.map((a) => {
+        const undo = S.play(seat, a);
+        const v = atGoal(S.pl[seat]) ? WIN + d : -S.negamax(1 - seat, d - 1, -Infinity, Infinity);
+        undo();
+        return v;
+      });
+    } catch (e) {
+      if (e.message !== 'timeout') throw e;
+      break;
+    }
+  }
+  return scores ? roots.map((a, i) => ({ a, v: scores[i] })).sort((x, y) => y.v - x.v) : [];
+}
 // Même chose, avec en plus le meilleur coup trouvé (pour la revue de partie).
 export function gradeFull(state, action, seat, { depth = 3, budget = 450 } = {}) {
   const out = (grade, best = null) => ({ grade, best });

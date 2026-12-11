@@ -266,3 +266,59 @@ export function look() {
   return l;
 }
 export function setLook(patch) { set('look', { ...look(), ...patch }); }
+
+// ---------- Quêtes du jour : 3 petits objectifs, les mêmes pour tout le monde ----------
+export const QUESTS = [
+  { id: 'winBot', text: 'Gagne 2 parties contre un bot', goal: 2, xp: 40 },
+  { id: 'game', text: 'Joue 3 parties', goal: 3, xp: 30 },
+  { id: 'wall', text: 'Pose 10 murs', goal: 10, xp: 30 },
+  { id: 'brilliant', text: 'Joue un coup très bon (!!) ou excellent (★)', goal: 1, xp: 50 },
+  { id: 'accurate', text: 'Finis une partie avec 85 % de précision', goal: 1, xp: 50 },
+  { id: 'puzzle', text: 'Résous une énigme', goal: 1, xp: 40 },
+  { id: 'winRace', text: 'Gagne une partie en Course', goal: 1, xp: 40 },
+  { id: 'daily', text: 'Réussis le défi du jour', goal: 1, xp: 40 },
+  { id: 'star', text: 'Gagne une étoile dans le Parcours', goal: 1, xp: 40 },
+  { id: 'online', text: 'Joue une partie en ligne', goal: 1, xp: 40 },
+];
+export const QUEST_BONUS = 50;
+function questIds(key = dayKey()) {
+  const rand = rng(Number(key.replaceAll('-', '')) * 7 + 3);
+  const pool = [...QUESTS];
+  const out = [];
+  while (out.length < 3) out.push(pool.splice(Math.floor(rand() * pool.length), 1)[0].id);
+  return out;
+}
+const questState = () => { const q = get('quests', null); return q && q.day === dayKey() ? q : { day: dayKey(), n: {} }; };
+export function questsToday() {
+  const q = questState();
+  return questIds().map((id) => {
+    const Q = QUESTS.find((x) => x.id === id), n = Math.min(Q.goal, q.n[id] || 0);
+    return { ...Q, n, done: n >= Q.goal };
+  });
+}
+// Fait avancer les quêtes du jour ; renvoie celles qui viennent d'être accomplies (et le bonus si les 3 le sont).
+export function questEvent(id, amount = 1) {
+  if (!amount) return { done: [], bonus: false };
+  const ids = questIds();
+  if (!ids.includes(id)) return { done: [], bonus: false };
+  const before = questsToday();
+  const q = questState();
+  q.n[id] = (q.n[id] || 0) + amount;
+  set('quests', q);
+  const after = questsToday();
+  const done = after.filter((x, i) => x.done && !before[i].done);
+  const bonus = done.length > 0 && after.every((x) => x.done);
+  return { done, bonus };
+}
+
+// ---------- Énigmes ----------
+export const solvedPuzzles = () => new Set(get('puzzles', []));
+export function solvePuzzle(i) {
+  const s = solvedPuzzles();
+  if (s.has(i)) return false;
+  s.add(i);
+  set('puzzles', [...s].sort((a, b) => a - b));
+  return true;
+}
+// Une énigme du jour, la même pour tout le monde.
+export const puzzleOfDay = (count, key = dayKey()) => Math.floor(new Date(key + 'T12:00').getTime() / 864e5) % count;

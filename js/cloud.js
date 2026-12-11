@@ -2,7 +2,7 @@
 // Le téléphone garde une copie ; à la connexion on fusionne les deux en gardant le meilleur de chacun.
 import { client } from './ranked.js';
 
-export const KEYS = ['xp', 'campaign', 'daily', 'stats', 'look', 'tutorial'];
+export const KEYS = ['xp', 'campaign', 'daily', 'stats', 'look', 'tutorial', 'quests', 'puzzles'];
 let uid = null, timer = null, quiet = false;
 
 const read = (k) => { try { return JSON.parse(localStorage.getItem('blockey.' + k)); } catch { return null; } };
@@ -31,7 +31,16 @@ function merge(a = {}, b = {}) {
     stats: { played: Math.max(a.stats?.played || 0, b.stats?.played || 0), won: Math.max(a.stats?.won || 0, b.stats?.won || 0) },
     look: b.look || a.look || null,
     tutorial: a.tutorial || b.tutorial || null,
+    quests: mergeQuests(a.quests, b.quests),
+    puzzles: [...new Set([...(a.puzzles || []), ...(b.puzzles || [])])].sort((x, y) => x - y),
   };
+}
+function mergeQuests(a, b) {
+  if (!a || !b) return a || b || null;
+  if (a.day !== b.day) return a.day > b.day ? a : b;
+  const n = { ...a.n };
+  for (const [k, v] of Object.entries(b.n || {})) n[k] = Math.max(n[k] || 0, v);
+  return { day: a.day, n };
 }
 
 // Connexion : récupère la sauvegarde du compte, la fusionne avec ce téléphone, renvoie le tout en ligne.

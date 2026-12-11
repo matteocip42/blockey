@@ -1,4 +1,5 @@
 import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } from './engine.js';
+import { PUZZLES } from './puzzles.js';
 import { Board, paintPawn, setSkin, GOLD } from './board.js';
 import { timeOut } from './engine.js';
 import { Host, Guest } from './net.js';
@@ -663,6 +664,21 @@ function showResult() {
     gain = mine ? 25 : 10;
   }
   if (duel) prog.countGame(mine);
+  // Quêtes du jour.
+  if (duel) {
+    const me = viewSeat();
+    quest('game');
+    if (solo && mine) quest('winBot');
+    if (mine && s.mode === 'race') quest('winRace');
+    if (app.online) quest('online');
+    if (ctx?.type === 'daily' && mine) quest('daily');
+    quest('wall', s.walls.filter((w) => w.p === me).length);
+    const mineGrades = (app.grades || []).filter((x) => x.by === me);
+    if (mineGrades.some((x) => x.g === '★' || x.g === '!!')) quest('brilliant');
+    if (mineGrades.length >= 5 && mineGrades.reduce((t, x) => t + (ACCURACY[x.g] ?? 100), 0) / mineGrades.length >= 85) quest('accurate');
+  }
+  gain += app.questXp || 0;
+  app.questXp = 0;
   showXp(prog.addXp(gain));
   $('#result').showModal();
 }
@@ -772,8 +788,59 @@ function renderHome() {
   $('#camp-total').textContent = total;
   $('#camp-bar').style.width = `${(total / (prog.LEVELS.length * 3)) * 100}%`;
   $('#campaign-text').textContent = `Niveau ${i + 1} · ${L.name}`;
+
+  // Quêtes du jour
+  const qs = prog.questsToday();
+  $('#quests-count').textContent = `${qs.filter((q) => q.done).length}/3 · bonus +${prog.QUEST_BONUS} XP`;
+  $('#quest-list').innerHTML = qs.map((q) => `<li class="${q.done ? 'is-done' : ''}"><span class="q-check">${q.done ? '✓' : ''}</span><span class="q-text">${esc(q.text)}</span><span class="q-n">${q.goal > 1 ? `${q.n}/${q.goal}` : ''}<span class="q-xp">+${q.xp}</span></span></li>`).join('');
+
+  // Énigmes
+  const solved = prog.solvedPuzzles(), pday = prog.puzzleOfDay(PUZZLES.length), p = homePuzzle();
+  $('#puzzle-head').textContent = p === pday ? 'Énigme du jour' : 'Énigmes';
+  $('#puzzle-solved').textContent = `${solved.size}/${PUZZLES.length} résolues`;
+  $('#puzzle-num').textContent = `Énigme n°${p + 1}`;
+  $('#puzzle-cta').textContent = solved.size === PUZZLES.length ? 'Rejouer' : 'Résoudre';
+}
+
+// ---------- Quêtes ----------
+function quest(id, n = 1) {
+  const { done, bonus } = prog.questEvent(id, n);
+  for (const q of done) { app.questXp = (app.questXp || 0) + q.xp; toast(`Quête accomplie : ${q.text} (+${q.xp} XP)`); }
+  if (bonus) { app.questXp = (app.questXp || 0) + prog.QUEST_BONUS; setTimeout(() => toast(`Les 3 quêtes du jour : +${prog.QUEST_BONUS} XP bonus`), 2200); }
+}
+
+// ---------- Énigmes ----------
+// L'énigme proposée : celle du jour si elle n'est pas faite, sinon la prochaine non résolue.
+function homePuzzle() {
+  const solved = prog.solvedPuzzles(), today = prog.puzzleOfDay(PUZZLES.length);
+  if (!solved.has(today)) return today;
+  return nextPuzzle(today);
+}
+function nextPuzzle(i) {
+  const solved = prog.solvedPuzzles();
+  for (let k = 1; k <= PUZZLES.length; k++) { const j = (i + k) % PUZZLES.length; if (!solved.has(j)) return j; }
+  return (i + 1) % PUZZLES.length;
+}
+// Une énigme se joue sur l'écran du tutoriel : une seule étape, « trouve le coup ».
+const sameAct = (a, k) => (k.length === 3 ? a.type === 'wall' && a.r === k[0] && a.c === k[1] && a.o === k[2] : a.type === 'move' && a.r === k[0] && a.c === k[1]);
+function startPuzzle(i) {
+  const P = PUZZLES[i];
+  const wall = P.ok[0].length === 3;
+  tuto.kind = 'puzzle';
+  tuto.puzzle = i;
+  tuto.fails = 0;
+  tuto.steps = [{
+    title: `Énigme n°${i + 1}`,
+    text: `Trouve le meilleur coup : avancer tout droit est une erreur ici. Tu as ${P.p[0][2]} mur${P.p[0][2] > 1 ? 's' : ''}, le bot ${P.p[1][2]}.${wall ? '' : ' Indice : pas besoin de mur.'}`,
+    me: P.p[0].slice(0, 2), bot: P.p[1].slice(0, 2), myWalls: P.p[0][2], botWalls: P.p[1][2],
+    walls: P.w.map(([r, c, o]) => ({ r, c, o })), tools: P.p[0][2] > 0, puzzle: true,
+    check: (a) => (P.ok.some((k) => sameAct(a, k)) ? true : a.type === 'wall' ? 'Ce mur ne suffit pas. Cherche encore !' : 'Ce n’est pas le meilleur coup. Cherche encore !'),
+    ok: 'Bravo, c’était le coup !',
+  }];
+  startTutorial(0, true);
 }
 $('#daily-card').addEventListener('click', startDaily);
+$('#puzzle-card').addEventListener('click', () => startPuzzle(homePuzzle()));
 $('#campaign-card').addEventListener('click', () => show('campaign'));
 renderHome();
 
@@ -1272,9 +1339,11 @@ const TUTO = [
   { title: 'À toi de jouer !', text: 'Tu sais tout : avancer, sauter, bloquer. Bats le Novice pour finir le tutoriel. Astuce : garde des murs pour la fin de partie.',
     me: [8, 4], bot: [0, 4], final: true },
 ];
-const tuto = { i: 0, state: null, done: false, board: null, bad: null };
+const tuto = { i: 0, state: null, done: false, board: null, bad: null, steps: TUTO, kind: 'tuto' };
 
-function startTutorial(i = 0) {
+function startTutorial(i = 0, keep = false) {
+  if (!keep) { tuto.kind = 'tuto'; tuto.steps = TUTO; }
+  $('#tutorial h2').textContent = tuto.kind === 'puzzle' ? 'Énigme' : 'Apprendre à jouer';
   tuto.board ||= new Board($('#tuto-board'), {
     onMove: (cell) => tutoAct({ type: 'move', ...cell }),
     onWall: (w, dryRun) => {
@@ -1284,7 +1353,7 @@ function startTutorial(i = 0) {
     },
     onHint: (ghost) => {
       // Étape « règle d'or » : il suffit d'essayer le mur qui enfermerait le bot.
-      const step = TUTO[tuto.i];
+      const step = tuto.steps[tuto.i];
       if (step.enclose && !tuto.done && ghost?.problem && /enfermerait/.test(ghost.problem)) {
         tutoSuccess(`Le jeu refuse : « ${ghost.problem} ». ${step.ok}`);
       } else if (!tuto.done && !tuto.bad) tutoStatus(ghost?.problem || '', !!ghost?.problem);
@@ -1298,19 +1367,20 @@ function tutoStateFor(step) {
   const s = newGame({ mode: 'classic', names: ['Toi', 'Bot'] });
   [s.players[0].r, s.players[0].c] = step.me;
   [s.players[1].r, s.players[1].c] = step.bot;
+  if (step.myWalls !== undefined) { s.players[0].walls = step.myWalls; s.players[1].walls = step.botWalls; }
   s.walls = (step.walls || []).map((w) => ({ ...w, p: -1 }));
   s.turn = 0;
   return s;
 }
 function loadTutoStep() {
-  const step = TUTO[tuto.i];
+  const step = tuto.steps[tuto.i];
   tuto.state = tutoStateFor(step);
   tuto.done = !!step.final;
   tuto.bad = null;
-  $('#tuto-count').textContent = `${tuto.i + 1}/${TUTO.length}`;
+  $('#tuto-count').textContent = step.puzzle ? `${prog.solvedPuzzles().size}/${PUZZLES.length}` : `${tuto.i + 1}/${tuto.steps.length}`;
   $('#tuto-title').textContent = step.title;
   $('#tuto-text').textContent = step.text;
-  $('#tuto-next').textContent = step.final ? 'Jouer contre le Novice' : 'Suivant';
+  $('#tuto-next').textContent = step.final ? 'Jouer contre le Novice' : step.puzzle ? 'Énigme suivante' : 'Suivant';
   $('#tuto-next').hidden = !step.final;
   $('#tuto-tools').hidden = !step.tools;
   tutoTool(null);
@@ -1342,7 +1412,7 @@ function tutoSuccess(msg) {
   renderTuto();
 }
 function tutoAct(action) {
-  const step = TUTO[tuto.i];
+  const step = tuto.steps[tuto.i];
   if (tuto.done || tuto.bad) return;
   let next;
   try { next = apply(tuto.state, action, 0); } catch (err) { fx.bad(); tutoStatus(err.message, true); return; }
@@ -1351,7 +1421,18 @@ function tutoAct(action) {
   if (action.type === 'wall') fx.wall(); else fx.move();
   next.turn = 0;
   tuto.state = next;
-  if (verdict === true || verdict === null) { tutoSuccess(step.ok); return; }
+  if (verdict === true || verdict === null) {
+    if (step.puzzle) {
+      const fresh = prog.solvePuzzle(tuto.puzzle);
+      if (fresh) { quest('puzzle'); prog.addXp(40 + (app.questXp || 0)); app.questXp = 0; }
+      tutoSuccess(`${step.ok}${fresh ? ' +40 XP' : ''}`);
+      $('#tuto-count').textContent = `${prog.solvedPuzzles().size}/${PUZZLES.length}`;
+      return;
+    }
+    tutoSuccess(step.ok);
+    return;
+  }
+  if (step.puzzle) tuto.fails = (tuto.fails || 0) + 1;
   // Raté : on montre le coup un instant, puis on remet la position de l'étape.
   fx.bad();
   tuto.bad = verdict;
@@ -1359,16 +1440,23 @@ function tutoAct(action) {
   tutoStatus(verdict, true);
   renderTuto();
   setTimeout(() => {
-    if (TUTO[tuto.i] !== step) return;
+    if (tuto.steps[tuto.i] !== step) return;
     tuto.state = tutoStateFor(step);
     tuto.bad = null;
     renderTuto();
+    // Après deux essais ratés : on montre le coup en vert.
+    if (step.puzzle && tuto.fails >= 2) {
+      const k = PUZZLES[tuto.puzzle].ok[0];
+      tuto.board.showBest(k.length === 3 ? { type: 'wall', r: k[0], c: k[1], o: k[2] } : { type: 'move', r: k[0], c: k[1] });
+      tutoStatus('Indice : le bon coup est montré en vert');
+    }
   }, 1300);
 }
 $('#tuto-h').addEventListener('click', () => tutoTool(tuto.board.tool === 'h' ? null : 'h'));
 $('#tuto-v').addEventListener('click', () => tutoTool(tuto.board.tool === 'v' ? null : 'v'));
 $('#tuto-next').addEventListener('click', () => {
-  if (tuto.i < TUTO.length - 1) { tuto.i++; loadTutoStep(); return; }
+  if (tuto.kind === 'puzzle') { startPuzzle(nextPuzzle(tuto.puzzle)); return; }
+  if (tuto.i < tuto.steps.length - 1) { tuto.i++; loadTutoStep(); return; }
   // Fin : le tutoriel est réussi, place à une vraie partie contre le Novice.
   if (prog.finishTutorial()) { prog.addXp(40); toast('Tutoriel terminé : +40 XP'); }
   app.online = null;

@@ -669,3 +669,15 @@ kbd {
 .rp-strip button i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
 .rp-strip button.is-on { border-color: var(--text); color: var(--text); background: var(--raised); }
 .rp-strip .g-perfect { color: #e8b923; } .rp-strip .g-good { color: #3fae4f; } .rp-strip .g-meh { color: #e8922c; } .rp-strip .g-bad { color: #dc3b30; }
+
+/* ---------- Quêtes du jour ---------- */
+.quests { cursor: default; }
+.quests:hover { background: var(--card); }
+.quests:active { transform: none; }
+.quest-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; }
+.quest-list li { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 10px; font-size: 14px; color: var(--text-2); }
+.quest-list .q-check { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-strong); display: grid; place-items: center; font-size: 12px; color: #fff; }
+.quest-list li.is-done .q-check { background: #3fae4f; border-color: #3fae4f; }
+.quest-list li.is-done .q-text { text-decoration: line-through; color: var(--muted); }
+.quest-list .q-n { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
+.quest-list .q-xp { color: #e2b54e; font-weight: 600; margin-left: 6px; }
