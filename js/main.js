@@ -165,7 +165,7 @@ let homeDemo, homeBoard;
 
 // ---------- Options de partie : murs et pendule ----------
 const WALL_OPTS = [
-  { id: 'std', label: 'Normal' }, { id: 5, label: '5' }, { id: 15, label: '15' }, { id: 20, label: '20' }, { id: 'inf', label: '∞', sub: 'illimités' },
+  { id: 5, label: '5' }, { id: 10, label: '10' }, { id: 15, label: '15' }, { id: 20, label: '20' }, { id: 'inf', label: '∞', sub: 'illimités' },
 ];
 const CLOCKS = [
   { id: 'none', label: 'Sans', sub: 'temps libre' },
@@ -188,10 +188,11 @@ function rulesOf(s) {
   return { walls: s.rules?.infinite ? 'inf' : s.rules?.walls, clock: s.clock ? { base: s.clock.base, inc: s.clock.inc } : null };
 }
 function renderOpts(pre, mode, opts, onPick) {
-  const std = MODES[mode].walls;
+  // Tant qu'on n'a rien choisi, c'est le nombre de murs habituel du mode (10, ou 5 à quatre).
+  const walls = opts.walls === 'std' ? MODES[mode].walls : opts.walls;
   const btn = (group, o, sel) => `<button role="radio" aria-checked="${sel}" data-group="${group}" data-id="${o.id}" ${onPick ? '' : 'disabled'}>
-    ${esc(o.id === 'std' ? String(std) : o.label)}${o.id === 'std' ? '<small>normal</small>' : o.sub ? `<small>${esc(o.sub)}</small>` : '<small>murs</small>'}</button>`;
-  $(`#${pre}-walls`).innerHTML = WALL_OPTS.map((o) => btn('walls', o, String(o.id) === String(opts.walls))).join('');
+    ${esc(o.label)}<small>${esc(o.sub || 'murs')}</small></button>`;
+  $(`#${pre}-walls`).innerHTML = WALL_OPTS.map((o) => btn('walls', o, String(o.id) === String(walls))).join('');
   $(`#${pre}-clock`).innerHTML = CLOCKS.map((o) => btn('clock', o, o.id === opts.clock)).join('');
   const c = CLOCKS.find((x) => x.id === opts.clock);
   $(`#${pre}-clock-hint`).textContent = !c?.base ? 'Pas de pendule : chacun prend son temps'
@@ -296,6 +297,42 @@ function botWorker() {
   catch { worker = false; }
   return worker;
 }
+// ---------- Qualité des coups (!!, !, ?!, ?, ??) ----------
+let gradeWorker = null, gradeJob = 0;
+const GRADE_NAMES = { '★': 'Coup parfait', '!!': 'Coup brillant', '!': 'Bon coup', '?': 'Erreur', '??': 'Gaffe' };
+const gradeJobs = {};
+function gradeMove(prev, s) {
+  if (!s.last) return;
+  const by = s.last.by;
+  board.setBadge(by, null);
+  if (!prev || prev.ply !== s.ply - 1 || s.players.length !== 2) return;
+  const job = ++gradeJob, ply = s.ply, last = s.last;
+  gradeJobs[by] = job;
+  const action = last.type === 'wall' ? { type: 'wall', r: last.r, c: last.c, o: last.o } : { type: 'move', r: last.r, c: last.c };
+  const show = (g) => {
+    // Toujours valable si ce joueur n'a pas rejoué depuis (et que c'est la même partie).
+    if (gradeJobs[by] !== job || !g || !app.state || app.state.ply < ply || app.state.ply > ply + 1) return;
+    board.setBadge(by, action, g);
+    // Tes coups brillants ou tes gaffes ont droit à un son et à un mot.
+    const mine = app.online ? by === app.online.seat : !isBot(by);
+    if ((g === '★' || g === '!!') && mine) { fx.star(); toast(GRADE_NAMES[g] + ' !'); }
+    else if (g === '??' && mine) toast(GRADE_NAMES[g]);
+  };
+  if (gradeWorker === null) {
+    try { gradeWorker = new Worker(new URL('./bot-worker.js', import.meta.url), { type: 'module' }); }
+    catch { gradeWorker = false; }
+    if (gradeWorker) gradeWorker.onmessage = (e) => gradeWorker.cb?.(e.data);
+  }
+  if (gradeWorker) {
+    gradeWorker.cbs ||= new Map();
+    gradeWorker.cbs.set(job, show);
+    gradeWorker.cb = (d) => { const f = gradeWorker.cbs.get(d.id); gradeWorker.cbs.delete(d.id); f?.(d.grade); };
+    gradeWorker.postMessage({ kind: 'grade', id: job, state: prev, action, seat: by });
+  } else {
+    import('./bot.js').then(({ grade }) => setTimeout(() => show(grade(prev, action, by)), 30));
+  }
+}
+
 function isBot(i) { return !app.online && !!app.bots[i]; }
 function humans() { return app.state ? app.state.players.map((_, i) => i).filter((i) => !isBot(i)) : []; }
 
@@ -358,6 +395,9 @@ function startGame(state, context = null) {
   app.resultShown = false;
   app.lastPly = state.ply;
   app.clockPly = state.ply;
+  app.gradePly = state.ply;
+  app.gradePrev = state;
+  board.clearBadges();
   app.turnStart = performance.now();
   app.prevPos = state.players.map((p) => [p.r, p.c]);
   app.state = state;
@@ -426,6 +466,7 @@ function render() {
   const s = app.state;
   if (!s) return;
   settleClock();
+  if (s.ply !== app.gradePly) { gradeMove(app.gradePrev, s); app.gradePly = s.ply; app.gradePrev = s; }
   playSounds(s);
   app.prevPos = s.players.map((p) => [p.r, p.c]);
   const interactive = canAct();

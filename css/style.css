@@ -554,3 +554,15 @@ kbd {
 .seg button:disabled[aria-checked="true"] { opacity: 1; }
 .chip-clock { min-width: 3.2em; text-align: right; }
 .chip.is-turn .chip-clock.is-running { color: var(--text); }
+
+/* Pastilles de qualité des coups */
+.bk-badges { pointer-events: none; }
+.bk-badge-in { animation: badge-pop .38s cubic-bezier(.2, 1.6, .4, 1); transform-box: fill-box; transform-origin: center; filter: drop-shadow(0 .3px .5px rgba(0,0,0,.5)); }
+.bk-badge circle { stroke: #fff; stroke-width: .35; }
+.bk-badge text { fill: #fff; font: 800 2.7px/1 system-ui, sans-serif; letter-spacing: -.15px; }
+.bk-badge-perfect circle { fill: #e8b923; }
+.bk-badge-perfect text { font-size: 3.2px; }
+.bk-badge-good circle { fill: #3fae4f; }
+.bk-badge-bad circle { fill: #dc3b30; }
+@keyframes badge-pop { from { transform: scale(0); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .bk-badge-in { animation: none; } }

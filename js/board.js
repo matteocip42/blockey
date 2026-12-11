@@ -63,6 +63,7 @@ function sharedDefs() {
 }
 
 export const GOLD = '#F2C94C';
+const BADGE = { '★': 'perfect', '!!': 'good', '!': 'good', '?': 'bad', '??': 'bad' };
 
 // Couleur d'une ligne d'arrivée : unie, ou passant d'un joueur à l'autre s'ils la partagent.
 export function goalFill(colors) {
@@ -261,11 +262,31 @@ export class Board {
     this.gWalls = el('g', {}, this.root);
     this.gGhost = el('g', {}, this.root);
     this.gPawns = el('g', {}, this.root);
+    this.gBadge = el('g', { class: 'bk-badges' }, this.root);
     this.pawns = [];
     this.goalKey = null;
     this.trail = null;
     this.wallCount = undefined;
   }
+
+  // Pastille de qualité d'un coup (!!, !, ?!, ?, ??) au coin de la case jouée ou au centre du mur.
+  // Une pastille par joueur : elle reste jusqu'à son coup suivant.
+  setBadge(seat, action, kind) {
+    if (!this.gBadge) return; // plateau pas encore dessiné
+    this.gBadge.querySelector(`[data-seat="${seat}"]`)?.remove();
+    if (!action || !kind) return;
+    const wall = action.type === 'wall';
+    const x = pos(action.c) + (wall ? CELL + GAP / 2 : CELL / 2), y = pos(action.r) + (wall ? CELL + GAP / 2 : CELL / 2);
+    const g = el('g', { class: `bk-badge bk-badge-${BADGE[kind]}`, 'data-seat': seat }, this.gBadge);
+    // Toujours en haut à droite de la case vue à l'écran, même plateau retourné.
+    g.style.transform = `translate(${x}px, ${y}px) rotate(${-this.rotation}deg)${wall ? '' : ' translate(4.4px, -4.4px)'}`;
+    const inner = el('g', { class: 'bk-badge-in' }, g);
+    el('circle', { r: 2.5 }, inner);
+    const t = el('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central', y: 0.1 }, inner);
+    t.textContent = kind;
+  }
+
+  clearBadges() { if (this.gBadge) this.gBadge.innerHTML = ''; }
 
   setRotation(deg) {
     this.rotation = ((deg % 360) + 360) % 360;

@@ -183,6 +183,48 @@ class Search {
   }
 }
 
+// Juge un coup joué (parties à deux) en le comparant aux meilleurs coups possibles.
+// Renvoie '★' (coup parfait), '!!' (brillant), '!' (bon coup), '?' (erreur), '??' (gaffe) ou null.
+const same = (a, b) => a.type === b.type && a.r === b.r && a.c === b.c && (a.type === 'move' || a.o === b.o);
+export function grade(state, action, seat, { depth = 3, budget = 450 } = {}) {
+  if (state.players.length !== 2 || state.winner !== null) return null;
+  const S = new Search(state, { topK: 10 });
+  const roots = S.candidates(seat, 14).map((x) => x.a);
+  if (!roots.some((a) => same(a, action))) roots.push({ ...action });
+  S.deadline = performance.now() + budget;
+  let scores = null;
+  for (let d = 1; d <= depth; d++) {
+    try {
+      scores = roots.map((a) => {
+        const undo = S.play(seat, a);
+        const s = atGoal(S.pl[seat]) ? WIN + d : -S.negamax(1 - seat, d - 1, -Infinity, Infinity);
+        undo();
+        return s;
+      });
+    } catch (e) {
+      if (e.message !== 'timeout') throw e;
+      break;
+    }
+  }
+  if (!scores) return null;
+  const k = roots.findIndex((a) => same(a, action));
+  const played = scores[k], sorted = [...scores].sort((x, y) => y - x), best = sorted[0];
+  if (played >= WIN / 2) return null; // il arrive : rien à commenter
+  if (best >= WIN / 2 || (played <= -WIN / 2 && best > -WIN / 2)) return '??'; // victoire ratée ou défaite offerte
+  const loss = best - played;
+  if (loss >= 40) return '??';
+  if (loss >= 15) return '?';
+  if (loss > 1) return null;
+  // Le meilleur coup : on regarde de combien il dépasse le simple pas en avant et le 2e meilleur.
+  const bestStep = Math.max(...scores.filter((_, i) => roots[i].type === 'move'));
+  // Un mur se juge sur ce qu'il rapporte de plus qu'avancer ; un pas, sur l'écart avec le 2e meilleur coup.
+  const v = action.type === 'wall' ? played - bestStep : (played - (sorted[1] ?? -Infinity) - 20) / 2;
+  if (v >= 28) return '★';
+  if (v >= 15) return '!!';
+  if (v >= 6) return '!';
+  return null;
+}
+
 // Choisit le coup du bot assis à la place « seat ».
 export function think(state, seat, elo) {
   const lvl = botByElo(elo);
