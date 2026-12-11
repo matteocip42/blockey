@@ -226,8 +226,19 @@ export function needText(need) {
   return `Série de ${need.streak} jours`;
 }
 // Mode admin : tout est débloqué dans l'Atelier (sur ce téléphone seulement).
-export const isAdmin = () => get('admin', false) === true;
+// Le drapeau « admin » n'est posé que si le serveur confirme que le compte connecté est admin.
+export const isAdminAccount = () => get('admin', false) === true;
+export const isAdmin = () => isAdminAccount() && get('adminUnlock', true) !== false;
 export function setAdmin(on) { set('admin', !!on); }
+export function setAdminUnlock(on) { set('adminUnlock', !!on); }
+
+// Tutoriel terminé (gardé avec le compte).
+export const tutorialDone = () => get('tutorial', false) === true;
+export function finishTutorial() {
+  if (tutorialDone()) return false;
+  set('tutorial', true);
+  return true;
+}
 
 export function isUnlocked(item) {
   const n = item.need;

@@ -2,7 +2,7 @@
 // Le téléphone garde une copie ; à la connexion on fusionne les deux en gardant le meilleur de chacun.
 import { client } from './ranked.js';
 
-export const KEYS = ['xp', 'campaign', 'daily', 'stats', 'look'];
+export const KEYS = ['xp', 'campaign', 'daily', 'stats', 'look', 'tutorial'];
 let uid = null, timer = null, quiet = false;
 
 const read = (k) => { try { return JSON.parse(localStorage.getItem('blockey.' + k)); } catch { return null; } };
@@ -30,6 +30,7 @@ function merge(a = {}, b = {}) {
     daily,
     stats: { played: Math.max(a.stats?.played || 0, b.stats?.played || 0), won: Math.max(a.stats?.won || 0, b.stats?.won || 0) },
     look: b.look || a.look || null,
+    tutorial: a.tutorial || b.tutorial || null,
   };
 }
 

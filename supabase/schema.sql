@@ -379,3 +379,15 @@ create policy "progress_insert_own" on public.progress for insert to authenticat
 create policy "progress_update_own" on public.progress for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 revoke all on public.progress from public, anon;
 grant select, insert, update on public.progress to authenticated;
+
+-- ---------- Comptes admin (ajoutés à la main depuis le tableau de bord) ----------
+create table if not exists public.admins (
+  user_id uuid primary key references auth.users(id) on delete cascade
+);
+alter table public.admins enable row level security;
+drop policy if exists "admins_select_own" on public.admins;
+create policy "admins_select_own" on public.admins for select to authenticated using (auth.uid() = user_id);
+revoke all on public.admins from public, anon;
+grant select on public.admins to authenticated;
+-- Pour rendre un compte admin :
+-- insert into public.admins (user_id) select id from public.profiles where username = 'TON_PSEUDO';

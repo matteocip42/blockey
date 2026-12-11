@@ -59,6 +59,14 @@ export async function signIn(pseudo, password) {
   return me();
 }
 
+// Vrai si le compte connecté figure dans la liste des admins (lisible seulement par lui-même).
+export async function isAdmin(uid) {
+  const sb = await client();
+  const { data, error } = await sb.from('admins').select('user_id').eq('user_id', uid).maybeSingle();
+  if (error) return false;
+  return !!data;
+}
+
 // Vrai s'il reste une session enregistrée sur ce téléphone (sans appel réseau).
 export const hasSession = () => { try { return !!localStorage.getItem('blockey.auth'); } catch { return false; } };
 

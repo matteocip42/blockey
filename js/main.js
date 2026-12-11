@@ -505,7 +505,7 @@ function renderPlayers() {
     return `<div class="chip ${isTurn ? 'is-turn' : 'is-idle'}" style="--pc:${p.color}">
       <span class="swatch"></span>
       <span class="chip-text">
-        <span class="chip-name">${esc(p.name)}${you}</span>
+        <span class="chip-name">${esc(p.name)}${p.name === 'Toi' ? '' : you}</span>
         <span class="chip-meta"><span>${wallsText(s, p)}</span><span>${dist[i]} case${dist[i] > 1 ? 's' : ''}</span></span>
       </span>
       ${app.online?.role === 'ranked' ? `<span class="chip-clock" data-seat="${i}">${fmtClock(app.online.game.clocks()[i])}</span>`
@@ -706,6 +706,7 @@ renderSoundButtons();
 
 function renderHome() {
   if (homeBoard) homeBoard.render(colorize(homeDemo, 0));
+  $('#tuto-card').hidden = prog.tutorialDone();
   const seen = new Set(store.get('seenUnlocks', []));
   $('#atelier-dot').hidden = prog.unlockedList().every((x) => seen.has(x));
   const lv = prog.levelOf(prog.xp());
@@ -1152,26 +1153,136 @@ $('#join-form').addEventListener('submit', async (e) => {
   guest.on('error', (msg) => toast(msg));
 });
 
-// Mode admin : touche 7 fois le nom « Blockey » sur l'accueil (ou ouvre le site avec ?admin=1)
-// pour tout débloquer dans l'Atelier. Même geste pour l'enlever.
-function toggleAdmin(on = !prog.isAdmin()) {
-  prog.setAdmin(on);
-  store.set('seenUnlocks', prog.unlockedList());
-  applyLook();
-  renderHome();
-  toast(on ? 'Mode admin activé : tout est débloqué' : 'Mode admin désactivé');
-}
-{
-  let taps = 0, last = 0;
-  $('.wordmark').addEventListener('click', () => {
-    const now = Date.now();
-    taps = now - last < 600 ? taps + 1 : 1;
-    last = now;
-    if (taps >= 7) { taps = 0; toggleAdmin(); }
+// ---------- Tutoriel ----------
+// Cinq petites étapes sur un vrai plateau : avancer, sauter, bloquer, la règle d'or, puis une partie.
+// Toi = place 0 (en bas, tu vises la ligne du haut) ; le bot = place 1 (en haut).
+const TUTO = [
+  { title: 'Avance', text: 'Ton pion est en bas. Ton but : atteindre la ligne d’en face, colorée de ta couleur. Touche une case marquée pour avancer.',
+    me: [8, 4], bot: [0, 4],
+    check: (a) => (a.type === 'move' ? true : null),
+    ok: 'Bien ! À chaque tour, tu avances d’une case… ou tu poses un mur' },
+  { title: 'Saute', text: 'Un pion te barre la route ? Saute par-dessus ! Touche la case juste derrière lui.',
+    me: [5, 4], bot: [4, 4],
+    check: (a) => (a.type === 'move' && a.r === 3 && a.c === 4 ? true : 'Presque ! Touche la case juste derrière l’autre pion'),
+    ok: 'Joli saut : tu gagnes une case d’un coup' },
+  { title: 'Bloque', text: 'Le bot n’est plus qu’à 2 cases de gagner. Choisis le mur horizontal en bas, puis touche le couloir juste sous lui (touche encore pour le poser).',
+    me: [7, 1], bot: [6, 6], tools: true,
+    check: (a, before, after) => (a.type !== 'wall' ? 'Pas le temps d’avancer : pose un mur sous le bot'
+      : after > before ? true : 'Ce mur ne le gêne pas : pose-le juste sous lui'),
+    ok: 'Bien joué ! Il doit maintenant faire un détour' },
+  { title: 'La règle d’or', text: 'Le bot est presque enfermé. Essaie de fermer la dernière ouverture, sous lui : tu vas voir ce qui se passe.',
+    me: [8, 4], bot: [0, 4], walls: [{ r: 0, c: 3, o: 'v' }, { r: 0, c: 5, o: 'v' }], tools: true, enclose: true,
+    check: () => 'Ce mur-là est permis. Essaie plutôt de fermer l’ouverture juste sous le bot',
+    ok: 'Exactement : on peut ralentir quelqu’un, jamais l’enfermer. Il doit toujours rester un chemin' },
+  { title: 'À toi de jouer !', text: 'Tu sais tout : avancer, sauter, bloquer. Bats le Novice pour finir le tutoriel. Astuce : garde des murs pour la fin de partie.',
+    me: [8, 4], bot: [0, 4], final: true },
+];
+const tuto = { i: 0, state: null, done: false, board: null, bad: null };
+
+function startTutorial(i = 0) {
+  tuto.board ||= new Board($('#tuto-board'), {
+    onMove: (cell) => tutoAct({ type: 'move', ...cell }),
+    onWall: (w, dryRun) => {
+      if (dryRun) return wallProblem(tuto.state, w, 0);
+      tutoAct({ type: 'wall', ...w });
+      return null;
+    },
+    onHint: (ghost) => {
+      // Étape « règle d'or » : il suffit d'essayer le mur qui enfermerait le bot.
+      const step = TUTO[tuto.i];
+      if (step.enclose && !tuto.done && ghost?.problem && /enfermerait/.test(ghost.problem)) {
+        tutoSuccess(`Le jeu refuse : « ${ghost.problem} ». ${step.ok}`);
+      } else if (!tuto.done && !tuto.bad) tutoStatus(ghost?.problem || '', !!ghost?.problem);
+    },
   });
-  const adm = new URLSearchParams(location.search).get('admin');
-  if (adm !== null) { toggleAdmin(adm !== '0'); history.replaceState(history.state, '', location.pathname); }
+  if ($('#tutorial').hidden) show('tutorial');
+  tuto.i = i;
+  loadTutoStep();
 }
+function tutoStateFor(step) {
+  const s = newGame({ mode: 'classic', names: ['Toi', 'Bot'] });
+  [s.players[0].r, s.players[0].c] = step.me;
+  [s.players[1].r, s.players[1].c] = step.bot;
+  s.walls = (step.walls || []).map((w) => ({ ...w, p: -1 }));
+  s.turn = 0;
+  return s;
+}
+function loadTutoStep() {
+  const step = TUTO[tuto.i];
+  tuto.state = tutoStateFor(step);
+  tuto.done = !!step.final;
+  tuto.bad = null;
+  $('#tuto-count').textContent = `${tuto.i + 1}/${TUTO.length}`;
+  $('#tuto-title').textContent = step.title;
+  $('#tuto-text').textContent = step.text;
+  $('#tuto-next').textContent = step.final ? 'Jouer contre le Novice' : 'Suivant';
+  $('#tuto-next').hidden = !step.final;
+  $('#tuto-tools').hidden = !step.tools;
+  tutoTool(null);
+  tutoStatus('');
+  renderTuto();
+}
+function renderTuto() {
+  const live = !tuto.done && !tuto.bad;
+  tuto.board.render(colorize(tuto.state, 0), { interactive: live, moves: live ? legalMoves(tuto.state, 0) : [] });
+}
+function tutoStatus(msg, bad = false, good = false) {
+  const el = $('#tuto-status');
+  el.textContent = msg;
+  el.classList.toggle('is-bad', bad);
+  el.classList.toggle('is-good', good);
+}
+function tutoTool(o) {
+  tuto.board?.setTool(o);
+  $('#tuto-h').setAttribute('aria-pressed', o === 'h');
+  $('#tuto-v').setAttribute('aria-pressed', o === 'v');
+}
+function tutoSuccess(msg) {
+  tuto.done = true;
+  tutoTool(null);
+  fx.star();
+  tutoStatus(msg, false, true);
+  $('#tuto-next').hidden = false;
+  $('#tuto-tools').hidden = true;
+  renderTuto();
+}
+function tutoAct(action) {
+  const step = TUTO[tuto.i];
+  if (tuto.done || tuto.bad) return;
+  let next;
+  try { next = apply(tuto.state, action, 0); } catch (err) { fx.bad(); tutoStatus(err.message, true); return; }
+  const before = distances(tuto.state)[1], after = distances(next)[1];
+  const verdict = step.check(action, before, after);
+  if (action.type === 'wall') fx.wall(); else fx.move();
+  next.turn = 0;
+  tuto.state = next;
+  if (verdict === true || verdict === null) { tutoSuccess(step.ok); return; }
+  // Raté : on montre le coup un instant, puis on remet la position de l'étape.
+  fx.bad();
+  tuto.bad = verdict;
+  tutoTool(null);
+  tutoStatus(verdict, true);
+  renderTuto();
+  setTimeout(() => {
+    if (TUTO[tuto.i] !== step) return;
+    tuto.state = tutoStateFor(step);
+    tuto.bad = null;
+    renderTuto();
+  }, 1300);
+}
+$('#tuto-h').addEventListener('click', () => tutoTool(tuto.board.tool === 'h' ? null : 'h'));
+$('#tuto-v').addEventListener('click', () => tutoTool(tuto.board.tool === 'v' ? null : 'v'));
+$('#tuto-next').addEventListener('click', () => {
+  if (tuto.i < TUTO.length - 1) { tuto.i++; loadTutoStep(); return; }
+  // Fin : le tutoriel est réussi, place à une vraie partie contre le Novice.
+  if (prog.finishTutorial()) { prog.addXp(40); toast('Tutoriel terminé : +40 XP'); }
+  app.online = null;
+  app.bots = [null, 400];
+  history.replaceState({ screen: 'home' }, '', location.pathname);
+  startGame(newGame({ mode: 'classic', names: [playerName(), botName(400)] }));
+});
+$('#tuto-card').addEventListener('click', () => startTutorial());
+$('#rules-tuto').addEventListener('click', () => { $('#rules').close(); startTutorial(); });
 
 // ---------- Compte ou invité ----------
 const acct = { user: null };
@@ -1207,7 +1318,7 @@ $('#welcome-back').addEventListener('click', () => {
   // Un invité qui voulait créer son compte revient à l'accueil du jeu.
   if (store.get('guest', false)) enterHome(); else { welcomeMode = null; renderWelcome(); }
 });
-$('#welcome-guest').addEventListener('click', () => { store.set('guest', true); enterHome(); });
+$('#welcome-guest').addEventListener('click', () => { store.set('guest', true); enterHome(); if (!prog.tutorialDone()) startTutorial(); });
 $('#welcome-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('#welcome-name').value.trim(), pass = $('#welcome-pass').value, up = welcomeMode === 'up';
@@ -1219,6 +1330,7 @@ $('#welcome-form').addEventListener('submit', async (e) => {
     $('#welcome-pass').value = '';
     await enterAccount(user);
     enterHome();
+    if (up && !prog.tutorialDone()) startTutorial();
     toast(up ? `Bienvenue ${user.username} !` : `Content de te revoir, ${user.username}`);
   } catch (ex) { err.textContent = ex.message; err.hidden = false; }
   $('#welcome-submit').disabled = false;
@@ -1230,6 +1342,7 @@ async function enterAccount(user) {
   rk.user = user;
   store.set('guest', false);
   try { await cloud.start(user.id); } catch { toast('Sauvegarde en ligne indisponible pour le moment'); }
+  prog.setAdmin(await ranked.isAdmin(user.id).catch(() => false));
   applyLook();
   if (!$('#home').hidden) renderHome();
   renderAccountButton();
@@ -1242,6 +1355,7 @@ async function logout() {
   acct.user = null;
   rk.user = null;
   cloud.clearLocal();
+  prog.setAdmin(false);
   store.set('guest', false);
   applyLook();
   $('#account').open && $('#account').close();
@@ -1262,10 +1376,19 @@ $('#account-btn').addEventListener('click', () => {
     $('#acc-name').textContent = u.username;
     $('#acc-sub').textContent = `Niveau ${lvl} · ${u.elo} Elo · ${t.name}`;
   }
+  $('#acc-admin').hidden = !(u && prog.isAdminAccount());
+  $('#acc-admin-toggle').checked = prog.isAdmin();
   $('#account').showModal();
 });
 $$('[data-acc]').forEach((b) => b.addEventListener('click', () => { $('#account').close(); showWelcome(b.dataset.acc); }));
 $('#acc-out').addEventListener('click', logout);
+$('#acc-admin-toggle').addEventListener('change', (e) => {
+  prog.setAdminUnlock(e.target.checked);
+  store.set('seenUnlocks', prog.unlockedList());
+  applyLook();
+  renderHome();
+  toast(e.target.checked ? 'Tout est débloqué' : 'Déblocages normaux');
+});
 
 // Lien d'invitation : ?join=CODE
 const joinParam = new URLSearchParams(location.search).get('join');
@@ -1280,6 +1403,7 @@ if (joinParam) {
 // ---------- Démarrage ----------
 // Première visite : écran de bienvenue (invité ou compte). Ensuite on arrive directement à l'accueil.
 renderAccountButton();
+if (!ranked.hasSession()) prog.setAdmin(false);
 if (!ranked.hasSession() && !store.get('guest', false) && !joinParam) showWelcome();
 if (ranked.hasSession()) {
   ranked.me().then((u) => {

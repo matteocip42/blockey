@@ -613,3 +613,25 @@ kbd {
 #account-in[hidden], #account-guest[hidden] { display: none; }
 /* Avec une pendule, le nombre de murs est déjà écrit : on enlève les petits traits pour laisser la place au nom. */
 .chip-clock ~ .chip-walls { display: none; }
+
+/* ---------- Tutoriel ---------- */
+.tuto-count { min-width: 44px; text-align: right; padding-right: 8px; color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+.tuto-card { margin: 0 16px; padding: 14px 16px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+.tuto-card h3 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+.tuto-card p { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.45; }
+.status.is-good { color: #6fcf7f; }
+.tuto-next { min-width: 160px; min-height: 54px; }
+#tuto-tools[hidden], .tuto-next[hidden] { display: none; }
+.tuto-home { border-color: color-mix(in srgb, #e2b54e, transparent 55%); }
+.btn-sm { min-height: 36px; padding: 0 14px; font-size: 14px; }
+@media (max-height: 720px) { .tuto-card { padding: 10px 14px; } .tuto-card p { font-size: 14px; } }
+
+/* Interrupteur admin dans la fiche compte */
+.admin-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--raised); text-align: left; cursor: pointer; }
+.admin-row[hidden] { display: none; }
+.admin-row span { display: flex; flex-direction: column; }
+.admin-row small { color: var(--text-2); font-size: 13px; }
+.admin-row input { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; min-height: 0; padding: 0; border-radius: 14px; background: var(--line-strong); position: relative; flex: none; cursor: pointer; transition: background .2s var(--ease); }
+.admin-row input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s var(--ease); }
+.admin-row input:checked { background: #3fae4f; }
+.admin-row input:checked::after { transform: translateX(18px); }

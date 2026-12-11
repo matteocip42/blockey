@@ -56,6 +56,11 @@
           <h1>Traverse le plateau, bloque les autres</h1>
           <p>Un jeu de pions et de murs pour 2 ou 4 joueurs, sur un seul téléphone ou en ligne avec tes amis.</p>
           <div class="features">
+            <button class="feature tuto-home" id="tuto-card" hidden>
+              <span class="feature-head"><strong>Nouveau sur Blockey ?</strong></span>
+              <span class="feature-text">Apprends les règles en 2 minutes, en jouant</span>
+              <span class="feature-foot"><span>5 petites étapes</span><span class="feature-cta">Commencer</span></span>
+            </button>
             <button class="feature" id="daily-card">
               <span class="feature-head"><strong>Défi du jour</strong><span class="week" id="daily-week" aria-hidden="true"></span></span>
               <span class="feature-text" id="daily-text"></span>
@@ -76,6 +81,31 @@
             <button class="btn btn-ghost" data-open="rules">Règles du jeu</button>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- TUTORIEL -->
+    <section class="screen game" id="tutorial" data-screen hidden>
+      <header class="topbar">
+        <button class="icon-btn" data-back aria-label="Quitter le tutoriel"><svg class="ico"><use href="#i-back"/></svg></button>
+        <span class="topbar-spacer"></span>
+        <h2>Apprendre à jouer</h2>
+        <span class="tuto-count" id="tuto-count">1/5</span>
+      </header>
+      <div class="tuto-card">
+        <h3 id="tuto-title"></h3>
+        <p id="tuto-text"></p>
+      </div>
+      <div class="board-wrap">
+        <svg class="board" id="tuto-board" role="img" aria-label="Plateau du tutoriel"></svg>
+      </div>
+      <p class="status" id="tuto-status" aria-live="polite"></p>
+      <div class="actions">
+        <div class="wall-picks" id="tuto-tools" role="group" aria-label="Poser un mur">
+          <button class="wall-pick" id="tuto-h" aria-pressed="false" aria-label="Mur horizontal"><span class="block"></span></button>
+          <button class="wall-pick" id="tuto-v" aria-pressed="false" aria-label="Mur vertical"><span class="block block-v"></span></button>
+        </div>
+        <button class="btn btn-primary tuto-next" id="tuto-next" hidden>Suivant</button>
       </div>
     </section>
 
@@ -308,6 +338,10 @@
       <h2 id="acc-name"></h2>
       <p class="muted" id="acc-sub"></p>
       <p class="hint center">Ta progression, tes styles et ton Elo sont sauvegardés sur ton compte</p>
+      <label class="admin-row" id="acc-admin" hidden>
+        <span><strong>Mode admin</strong><small>Tout débloquer dans l’Atelier</small></span>
+        <input type="checkbox" id="acc-admin-toggle" role="switch">
+      </label>
       <div class="stack">
         <button class="btn btn-secondary btn-block" data-close>Fermer</button>
         <button class="btn btn-ghost btn-block" id="acc-out">Se déconnecter</button>
@@ -372,6 +406,7 @@
       <p>Si un pion est collé au tien, tu peux sauter par-dessus. Si un mur ou un autre pion bloque le saut, tu passes en diagonale à côté de lui.</p>
       <h3>Modes</h3>
       <ul id="rules-modes"></ul>
+      <button class="btn btn-secondary btn-block" id="rules-tuto">Faire le tutoriel</button>
       <h3>Commandes</h3>
       <p>Pour avancer, touche une des cases marquées autour de ton pion. Pour bloquer, choisis <strong>Mur horizontal</strong> ou <strong>Mur vertical</strong>, puis touche un couloir : un aperçu apparaît, touche encore pour le poser (à la souris, un clic suffit). Touche à nouveau le bouton pour annuler. Au clavier : <kbd>H</kbd>, <kbd>V</kbd>, <kbd>Échap</kbd>.</p>
     </div>
