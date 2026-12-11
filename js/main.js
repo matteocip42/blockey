@@ -3,6 +3,8 @@ import { Board, paintPawn } from './board.js';
 import { Host, Guest } from './net.js';
 import { BOTS, botByElo } from './bot.js';
 import * as ranked from './ranked.js';
+import { fx, soundOn, setSound } from './fx.js';
+import * as prog from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -21,6 +23,11 @@ const app = {
   localBots: store.get('localBots', []), // Elo du bot de chaque place, ou null pour un humain
   bots: [],                               // bots de la partie en cours
   onlineMode: 'classic',
+  context: null,    // null | { type: 'campaign', i } | { type: 'daily', key }
+  actions: 0,       // coups joués par l'humain (parties contre les bots)
+  lastPly: null,    // pour jouer le bon son à chaque nouveau coup
+  prevPos: null,
+  resultShown: false,
 };
 
 // ---------- Navigation ----------
@@ -30,6 +37,8 @@ function show(id, push = true) {
   scr.classList.remove('is-entering'); void scr.offsetWidth; scr.classList.add('is-entering');
   if (push) history.pushState({ screen: id }, '', location.pathname + location.search);
   window.scrollTo(0, 0);
+  if (id === 'home') renderHome();
+  if (id === 'campaign') renderCampaign();
 }
 window.addEventListener('popstate', (e) => {
   const target = e.state?.screen || 'home';
@@ -54,6 +63,7 @@ $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
   }
   if (to === 'local' || to === 'bot') { renderLocalSetup(); show('local'); return; }
   if (to === 'ranked') { openRanked(); return; }
+  if (to === 'campaign') { show('campaign'); return; }
   if (to === 'online') resetOnline();
   show(to);
 }));
@@ -234,7 +244,12 @@ function rotationFor(seat) {
   return 0;
 }
 
-function startGame(state) {
+function startGame(state, context = null) {
+  app.context = context;
+  app.actions = 0;
+  app.resultShown = false;
+  app.lastPly = state.ply;
+  app.prevPos = state.players.map((p) => [p.r, p.c]);
   app.state = state;
   app.history = [];
   app.waiting = false;
@@ -276,15 +291,31 @@ function play(action) {
     const next = apply(app.state, action);
     app.history.push(app.state);
     app.state = next;
-  } catch (err) { toast(err.message); return; }
+    if (!app.online) app.actions++;
+  } catch (err) { fx.bad(); toast(err.message); return; }
   setTool(null, true);
   if (app.online?.role === 'host') app.online.net.broadcast({ t: 'state', state: app.state });
   render();
 }
 
+function playSounds(s) {
+  if (app.lastPly === null || s.ply <= app.lastPly || !s.last) { app.lastPly = s.ply; return; }
+  app.lastPly = s.ply;
+  const by = s.last.by;
+  if (s.last.type === 'wall') fx.wall();
+  else {
+    const was = app.prevPos?.[by] || [s.players[by].r, s.players[by].c];
+    Math.abs(was[0] - s.last.r) + Math.abs(was[1] - s.last.c) > 1 ? fx.jump() : fx.move();
+  }
+  // Ton tour revient après le coup d'un autre (bot ou joueur en ligne).
+  if (s.winner === null && canAct() && by !== s.turn && (app.online || isBot(by))) setTimeout(() => fx.turn(), 260);
+}
+
 function render() {
   const s = app.state;
   if (!s) return;
+  playSounds(s);
+  app.prevPos = s.players.map((p) => [p.r, p.c]);
   const interactive = canAct();
   board.render(s, { interactive, moves: interactive ? legalMoves(s) : [] });
   renderPlayers();
@@ -370,21 +401,92 @@ document.addEventListener('keydown', (e) => {
 // ---------- Fin de partie ----------
 function showResult() {
   const s = app.state;
-  if (!s || s.winner === null || $('#result').open) return;
+  if (!s || s.winner === null || $('#result').open || app.resultShown) return;
+  app.resultShown = true;
   const w = s.players[s.winner];
   const solo = !app.online && humans().length === 1 && app.bots.some(Boolean);
+  $('#result-stars').hidden = true;
+  $('#result-xp').hidden = true;
   if (app.online?.role === 'ranked') { showRankedResult(); return; }
   const mine = (app.online || solo) && viewSeat() === s.winner;
+  const duel = app.online || solo;
   paintPawn($('#result-pawn'), w.color);
-  $('#result-title').textContent = app.online || solo ? (mine ? 'Victoire' : 'Défaite') : `${w.name} gagne`;
-  $('#result-sub').textContent = (app.online || solo) && !mine
+  $('#result-title').textContent = duel ? (mine ? 'Victoire' : 'Défaite') : `${w.name} gagne`;
+  $('#result-sub').textContent = duel && !mine
     ? `${w.name} est arrivé en premier, en ${Math.ceil(s.ply / s.players.length)} tours`
     : `Arrivée en ${Math.ceil(s.ply / s.players.length)} tours`;
   $('#rematch').textContent = app.online?.role === 'guest' ? 'Proposer une revanche' : 'Rejouer';
+  (!duel || mine ? fx.win : fx.lose)();
+
+  let gain = 12; // partie à plusieurs sur un téléphone
+  const ctx = app.context;
+  if (ctx?.type === 'campaign') {
+    const L = prog.LEVELS[ctx.i];
+    const me = s.players[viewSeat()];
+    const got = prog.starsEarned(L, { won: mine, wallsLeft: me.walls, actions: app.actions });
+    const fresh = prog.saveStars(L.id, got.filter(Boolean).length);
+    gain = (mine ? 30 : 8) + fresh * 20;
+    $('#result-sub').textContent = `Niveau ${ctx.i + 1} · ${L.name}`;
+    showStars(got, prog.objectives(L));
+    const next = ctx.i + 1 < prog.LEVELS.length && mine;
+    $('#rematch').textContent = next ? 'Niveau suivant' : 'Réessayer';
+  } else if (ctx?.type === 'daily') {
+    if (mine) {
+      const r = prog.winDaily(ctx.key);
+      gain = r.first ? 60 : 10;
+      $('#result-sub').textContent = r.first
+        ? `Défi du jour réussi · série de ${r.streak} jour${r.streak > 1 ? 's' : ''}`
+        : 'Défi du jour déjà réussi aujourd’hui';
+    } else {
+      gain = 8;
+      $('#result-sub').textContent = 'Le défi reste ouvert jusqu’à minuit';
+    }
+    $('#rematch').textContent = mine ? 'Rejouer le défi' : 'Réessayer';
+  } else if (solo) {
+    const elo = Math.max(...app.bots.filter(Boolean));
+    gain = mine ? 20 + Math.round(elo / 100) : 8;
+  } else if (app.online) {
+    gain = mine ? 25 : 10;
+  }
+  if (duel) prog.countGame(mine);
+  showXp(prog.addXp(gain));
   $('#result').showModal();
+}
+
+// Étoiles du parcours, allumées une par une.
+function showStars(got, labels) {
+  const box = $('#result-stars');
+  box.hidden = false;
+  box.innerHTML = got.map((on, i) => `
+    <div class="rs ${on ? 'is-on' : ''}" style="--d:${0.35 + i * 0.32}s" title="${esc(labels[i])}">
+      <svg class="rs-star"><use href="#i-star"/></svg><span>${esc(labels[i])}</span>
+    </div>`).join('');
+  got.forEach((on, i) => { if (on) setTimeout(() => fx.star(i), 350 + i * 320); });
+}
+
+function showXp({ gained, before, after }) {
+  const box = $('#result-xp');
+  box.hidden = false;
+  const up = after.lvl > before.lvl;
+  $('#xp-level').textContent = up ? `Niveau ${after.lvl} atteint` : `Niveau ${after.lvl}`;
+  $('#xp-level').classList.toggle('is-up', up);
+  $('#xp-gain').textContent = `+${gained} XP`;
+  const bar = $('#xp-bar');
+  bar.style.transition = 'none';
+  bar.style.width = `${(up ? 0 : before.into / before.need) * 100}%`;
+  void bar.offsetWidth;
+  bar.style.transition = '';
+  setTimeout(() => { bar.style.width = `${(after.into / after.need) * 100}%`; }, 250);
+  if (up) setTimeout(() => fx.level(), 900);
 }
 $('#rematch').addEventListener('click', () => {
   $('#result').close();
+  if (!app.online && app.context?.type === 'campaign') {
+    const i = app.context.i, won = app.state.winner === viewSeat();
+    startLevel(won && i + 1 < prog.LEVELS.length ? i + 1 : i);
+    return;
+  }
+  if (!app.online && app.context?.type === 'daily') { startDaily(); return; }
   if (!app.online) { startGame(newGame({ mode: app.state.mode, names: app.state.players.map((p) => p.name) })); return; }
   if (app.online.role === 'ranked') { leaveOnline(); app.state = null; openRanked(true); return; }
   if (app.online.role === 'host') hostStart();
@@ -410,6 +512,93 @@ $('#quit-yes').addEventListener('click', async () => {
   }
   goHome();
 });
+
+// ---------- Accueil, parcours, défi du jour ----------
+const playerName = () => store.get('name', '') || 'Toi';
+
+function renderSoundButtons() {
+  $$('.sound-btn').forEach((b) => {
+    b.querySelector('use').setAttribute('href', soundOn() ? '#i-sound' : '#i-mute');
+    b.setAttribute('aria-label', soundOn() ? 'Couper le son' : 'Activer le son');
+    b.setAttribute('aria-pressed', String(!soundOn()));
+  });
+}
+$$('.sound-btn').forEach((b) => b.addEventListener('click', () => { setSound(!soundOn()); renderSoundButtons(); }));
+renderSoundButtons();
+
+function renderHome() {
+  const lv = prog.levelOf(prog.xp());
+  $('#lvl-num').textContent = lv.lvl;
+  $('#lvl-bar').style.width = `${(lv.into / lv.need) * 100}%`;
+  $('#home-level').title = `Niveau ${lv.lvl} · ${lv.into} / ${lv.need} XP`;
+
+  const d = prog.dailySpec(), done = prog.dailyDone(), st = prog.streak();
+  $('#daily-text').textContent = `${d.text} · ${d.modeName}`;
+  $('#daily-streak').textContent = st ? `Série de ${st} jour${st > 1 ? 's' : ''}` : 'Commence une série';
+  $('#daily-cta').textContent = done ? 'Réussi' : 'Jouer';
+  $('#daily-card').classList.toggle('is-done', done);
+  const today = new Date();
+  $('#daily-week').innerHTML = Array.from({ length: 7 }, (_, k) => {
+    const day = new Date(today); day.setDate(today.getDate() - (6 - k));
+    const key = prog.dayKey(day);
+    return `<i class="${prog.dailyDone(key) ? 'is-on' : ''} ${k === 6 ? 'is-today' : ''}"></i>`;
+  }).join('');
+
+  const total = prog.totalStars(), i = prog.nextLevel(), L = prog.LEVELS[i];
+  $('#camp-total').textContent = total;
+  $('#camp-bar').style.width = `${(total / (prog.LEVELS.length * 3)) * 100}%`;
+  $('#campaign-text').textContent = `Niveau ${i + 1} · ${L.name}`;
+}
+$('#daily-card').addEventListener('click', startDaily);
+$('#campaign-card').addEventListener('click', () => show('campaign'));
+renderHome();
+
+function startDaily() {
+  const d = prog.dailySpec();
+  d.state.players[0].name = playerName();
+  d.state.players[1].name = botName(d.elo);
+  leaveOnline();
+  app.bots = [null, d.elo];
+  startGame(d.state, { type: 'daily', key: d.key });
+}
+
+function startLevel(i) {
+  const L = prog.LEVELS[i];
+  leaveOnline();
+  app.bots = [null, ...L.bots];
+  startGame(newGame({ mode: L.mode, names: [playerName(), ...L.bots.map(botName)] }), { type: 'campaign', i });
+}
+
+function renderCampaign() {
+  const c = prog.campaign(), next = prog.nextLevel();
+  $('#camp-stars').textContent = prog.totalStars();
+  $('#path').innerHTML = prog.LEVELS.map((L, i) => {
+    const open = prog.unlocked(i), got = c[L.id] || 0;
+    const who = L.bots.length > 1 ? `${L.bots.length} bots ${L.bots[0]}` : botName(L.bots[0]);
+    return `<li>
+      <button class="node ${open ? '' : 'is-locked'} ${i === next ? 'is-next' : ''} ${got ? 'is-won' : ''}" data-level="${i}" ${open ? '' : 'disabled'}>
+        <span class="node-num">${open ? i + 1 : '<svg class="ico"><use href="#i-lock"/></svg>'}</span>
+        <span class="node-text"><strong>${esc(L.name)}</strong><small>${MODES[L.mode].name} · ${esc(who)}</small></span>
+        <span class="node-stars" aria-label="${got} étoile${got > 1 ? 's' : ''} sur 3">${[0, 1, 2].map((k) => `<svg class="ico-star ${k < got ? 'is-on' : ''}"><use href="#i-star"/></svg>`).join('')}</span>
+      </button>
+    </li>`;
+  }).join('');
+  $$('#path .node').forEach((b) => b.addEventListener('click', () => openLevel(+b.dataset.level)));
+  $('#path .is-next')?.scrollIntoView({ block: 'center' });
+}
+
+let pickedLevel = 0;
+function openLevel(i) {
+  pickedLevel = i;
+  const L = prog.LEVELS[i], got = prog.campaign()[L.id] || 0;
+  $('#level-preview').innerHTML = modePreview(L.mode);
+  $('#level-title').textContent = `${i + 1}. ${L.name}`;
+  $('#level-sub').textContent = `${MODES[L.mode].name} contre ${L.bots.map(botName).join(', ')}`;
+  $('#level-obj').innerHTML = prog.objectives(L).map((t, k) =>
+    `<li class="${k < got ? 'is-on' : ''}"><svg class="ico-star"><use href="#i-star"/></svg>${esc(t)}</li>`).join('');
+  $('#level-sheet').showModal();
+}
+$('#level-play').addEventListener('click', () => { $('#level-sheet').close(); startLevel(pickedLevel); });
 
 function goHome() {
   botJob++;
@@ -490,6 +679,10 @@ function renderRanked() {
   }
   $('#me-name').textContent = u.username;
   $('#me-elo').textContent = u.elo;
+  const t = prog.tierOf(u.elo);
+  $('#me-tier').innerHTML = `<span class="tier" style="--tc:${t.color}">${t.name}</span>${t.next ? `<span class="tier-next">${t.next.min - u.elo} pts avant ${t.next.name}</span>` : ''}`;
+  $('#tier-bar').style.width = `${t.progress * 100}%`;
+  $('#tier-bar').style.background = t.color;
   $('#me-stats').textContent = u.games
     ? `${u.games} partie${u.games > 1 ? 's' : ''} · ${u.wins} victoire${u.wins > 1 ? 's' : ''}`
     : 'Aucune partie classée';
@@ -596,8 +789,13 @@ function showRankedResult() {
   const how = { goal: won ? 'Arrivé en premier' : `${s.players[s.winner].name} est arrivé en premier`,
     time: won ? 'Ton adversaire n’a plus de temps' : 'Ta pendule est tombée',
     resign: won ? 'Ton adversaire a abandonné' : 'Tu as abandonné' }[row.reason] || '';
-  $('#result-sub').innerHTML = `${esc(how)}<br><span class="elo-change ${delta >= 0 ? 'up' : 'down'}">${before} → ${before + delta} Elo (${delta >= 0 ? '+' : ''}${delta})</span>`;
+  const t0 = prog.tierOf(before), t1 = prog.tierOf(before + delta);
+  const tierLine = t1.index > t0.index ? `<br><span class="tier-up">Promu ${t1.name}</span>` : t1.index < t0.index ? `<br>Retour en ${t1.name}` : '';
+  $('#result-sub').innerHTML = `${esc(how)}<br><span class="elo-change ${delta >= 0 ? 'up' : 'down'}">${before} → ${before + delta} Elo (${delta >= 0 ? '+' : ''}${delta})</span>${tierLine}`;
   $('#rematch').textContent = 'Nouvelle partie classée';
+  (won ? fx.win : fx.lose)();
+  prog.countGame(won);
+  showXp(prog.addXp(won ? 40 : 15));
   $('#result').showModal();
 }
 

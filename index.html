@@ -23,24 +23,47 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5"/><path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.2l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.5l6-.8z"/></symbol>
   </svg>
 
   <div class="app">
     <!-- ACCUEIL -->
     <section class="screen" id="home" data-screen>
       <div class="home">
-        <div class="brand"><span class="block" aria-hidden="true"></span><span class="wordmark">Blockey</span></div>
+        <div class="brand">
+          <span class="block" aria-hidden="true"></span><span class="wordmark">Blockey</span>
+          <div class="lvl" id="home-level" title="Ton niveau">
+            <span class="lvl-num" id="lvl-num">1</span>
+            <span class="lvl-bar"><i id="lvl-bar"></i></span>
+          </div>
+          <button class="icon-btn sound-btn" aria-label="Couper le son"><svg class="ico"><use href="#i-sound"/></svg></button>
+        </div>
         <div class="home-hero">
           <svg class="home-board" id="home-board" role="img" aria-label="Un plateau de Blockey en cours de partie"></svg>
         </div>
         <div class="home-copy">
           <h1>Traverse le plateau, bloque les autres</h1>
           <p>Un jeu de pions et de murs pour 2 ou 4 joueurs, sur un seul téléphone ou en ligne avec tes amis.</p>
+          <div class="features">
+            <button class="feature" id="daily-card">
+              <span class="feature-head"><strong>Défi du jour</strong><span class="week" id="daily-week" aria-hidden="true"></span></span>
+              <span class="feature-text" id="daily-text"></span>
+              <span class="feature-foot"><span id="daily-streak"></span><span class="feature-cta" id="daily-cta">Jouer</span></span>
+            </button>
+            <button class="feature feature-wood" id="campaign-card">
+              <span class="feature-head"><strong>Parcours</strong><span class="star-count"><svg class="ico-star"><use href="#i-star"/></svg><span id="camp-total">0</span><small>/ 36</small></span></span>
+              <span class="feature-text" id="campaign-text"></span>
+              <span class="feature-foot"><span class="meter"><i id="camp-bar"></i></span><span class="feature-cta">Continuer</span></span>
+            </button>
+          </div>
           <div class="home-actions">
-            <button class="btn btn-primary" data-go="local">Jouer sur ce téléphone</button>
-            <button class="btn btn-secondary" data-go="online">Jouer en ligne</button>
-            <button class="btn btn-secondary" data-go="bot">Jouer contre un bot</button>
             <button class="btn btn-secondary" data-go="ranked">Partie classée</button>
+            <button class="btn btn-secondary" data-go="bot">Contre un bot</button>
+            <button class="btn btn-secondary" data-go="online">Avec des amis</button>
+            <button class="btn btn-secondary" data-go="local">Sur ce téléphone</button>
           </div>
           <button class="btn btn-ghost home-rules" data-open="rules">Règles du jeu</button>
         </div>
@@ -150,6 +173,8 @@
               </div>
               <div class="elo"><span id="me-elo">1200</span><small>Elo</small></div>
             </div>
+            <div class="tier-row" id="me-tier"></div>
+            <div class="lvl-bar lvl-bar-lg"><i id="tier-bar"></i></div>
             <button class="btn btn-primary btn-block" id="find-btn">Trouver un adversaire</button>
             <p class="hint center" id="find-sub">Face à face · 5 min par joueur, +3 s par coup</p>
           </div>
@@ -161,11 +186,29 @@
       </div>
     </section>
 
+    <!-- PARCOURS -->
+    <section class="screen" id="campaign" data-screen hidden>
+      <header class="topbar">
+        <button class="icon-btn" data-back aria-label="Retour"><svg class="ico"><use href="#i-back"/></svg></button>
+        <h2>Parcours</h2>
+        <span class="topbar-spacer"></span>
+      </header>
+      <div class="page">
+        <div class="camp-head">
+          <div><span class="camp-big" id="camp-stars">0</span><span class="muted"> / 36 étoiles</span></div>
+          <p class="hint">Bats les bots un par un. Chaque niveau rapporte jusqu’à 3 étoiles</p>
+        </div>
+        <ol class="path" id="path"></ol>
+      </div>
+    </section>
+
     <!-- PARTIE -->
     <section class="screen game" id="game" data-screen hidden>
       <header class="topbar">
         <button class="icon-btn" id="game-quit" aria-label="Quitter la partie"><svg class="ico"><use href="#i-back"/></svg></button>
+        <span class="topbar-spacer"></span>
         <h2 id="game-title">Partie</h2>
+        <button class="icon-btn sound-btn" aria-label="Couper le son"><svg class="ico"><use href="#i-sound"/></svg></button>
         <button class="icon-btn" data-open="rules" aria-label="Règles"><svg class="ico"><use href="#i-book"/></svg></button>
       </header>
       <div class="players players-top" id="players-top"></div>
@@ -189,9 +232,26 @@
     <svg class="result-pawn" id="result-pawn" viewBox="-6 -6 12 12" aria-hidden="true"></svg>
     <h2 id="result-title">Victoire</h2>
     <p class="muted" id="result-sub"></p>
+    <div class="result-stars" id="result-stars" hidden></div>
+    <div class="xp" id="result-xp" hidden>
+      <div class="xp-row"><span id="xp-level">Niveau 1</span><span id="xp-gain"></span></div>
+      <div class="lvl-bar lvl-bar-lg"><i id="xp-bar"></i></div>
+    </div>
     <div class="stack">
       <button class="btn btn-primary btn-block" id="rematch">Rejouer</button>
       <button class="btn btn-ghost btn-block" id="result-menu">Menu</button>
+    </div>
+  </dialog>
+
+  <!-- NIVEAU DU PARCOURS -->
+  <dialog class="sheet" id="level-sheet">
+    <div class="level-preview" id="level-preview" aria-hidden="true"></div>
+    <h2 id="level-title"></h2>
+    <p class="muted" id="level-sub"></p>
+    <ul class="objectives" id="level-obj"></ul>
+    <div class="stack">
+      <button class="btn btn-primary btn-block" id="level-play">Jouer</button>
+      <button class="btn btn-ghost btn-block" data-close>Plus tard</button>
     </div>
   </dialog>
 

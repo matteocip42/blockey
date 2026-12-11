@@ -88,7 +88,9 @@ function drawWall(parent, w, color, cls = '') {
 
 // Un pion en bois tourné et laqué, vu de dessus.
 function drawPawn(parent, color) {
-  const g = el('g', { class: 'bk-pawn' }, parent);
+  const outer = el('g', { class: 'bk-pawn' }, parent);
+  el('circle', { r: 4.85, class: 'bk-win-ring' }, outer);
+  const g = el('g', { class: 'bk-pawn-in' }, outer);
   el('circle', { r: 4.85, class: 'bk-turn-ring' }, g);
   el('ellipse', { cx: 0.5, cy: 0.9, rx: 4.1, ry: 3.9, fill: '#140a03', opacity: 0.45, filter: 'url(#bk-soft)' }, g);
   const body = el('g', { class: 'bk-pawn-body' }, g);
@@ -96,7 +98,7 @@ function drawPawn(parent, color) {
   el('circle', { r: 2.75, fill: 'none', stroke: shade(color, -0.45), 'stroke-width': 0.3, opacity: 0.55 }, body);
   el('circle', { r: 2.2 }, body);
   el('ellipse', { cx: -1.15, cy: -1.35, rx: 1.25, ry: 0.7, fill: '#fff', opacity: 0.42, transform: 'rotate(-32 -1.15 -1.35)' }, g);
-  return g;
+  return outer;
 }
 
 function setPawnColor(g, color) {
@@ -149,11 +151,14 @@ export class Board {
     el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, fill: 'none', stroke: 'rgba(60,30,10,.55)', 'stroke-width': 0.4 }, this.root);
     this.gGoals = el('g', {}, this.root);
     this.gHints = el('g', { class: 'bk-hints' }, this.root);
+    this.gTrail = el('g', {}, this.root);
     this.gWalls = el('g', {}, this.root);
     this.gGhost = el('g', {}, this.root);
     this.gPawns = el('g', {}, this.root);
     this.pawns = [];
     this.goalKey = null;
+    this.trail = null;
+    this.wallCount = undefined;
   }
 
   setRotation(deg) {
@@ -209,17 +214,40 @@ export class Board {
     this.gWalls.innerHTML = '';
     for (const w of state.walls) {
       const isLast = state.last && state.last.type === 'wall' && state.last.r === w.r && state.last.c === w.c && state.last.o === w.o;
-      drawWall(this.gWalls, w, state.players[w.p].color, isLast ? 'bk-wall--new' : '');
+      // p = -1 : mur posé d'avance (défi du jour), sans couleur de joueur.
+      drawWall(this.gWalls, w, state.players[w.p]?.color, isLast ? 'bk-wall--new' : '');
     }
+    const wallKey = state.walls.length;
+    if (this.wallCount !== undefined && wallKey > this.wallCount) {
+      this.svg.classList.remove('is-thud'); void this.svg.getBoundingClientRect(); this.svg.classList.add('is-thud');
+    }
+    this.wallCount = wallKey;
 
+    // Trace du dernier déplacement : un petit cercle là d'où le pion est parti.
+    this.gTrail.innerHTML = '';
     // Pions (éléments persistants pour animer les déplacements)
     state.players.forEach((p, i) => {
+      const fresh = !this.pawns[i];
       const g = this.pawns[i] ||= drawPawn(this.gPawns, p.color);
       setPawnColor(g, p.color);
+      const prev = g.dataset.at ? g.dataset.at.split(',').map(Number) : null;
+      g.dataset.at = `${p.r},${p.c}`;
+      if (!fresh && prev && (prev[0] !== p.r || prev[1] !== p.c)) {
+        this.trail = { i, r: prev[0], c: prev[1] };
+        const far = Math.abs(prev[0] - p.r) + Math.abs(prev[1] - p.c) > 1;
+        const body = g.querySelector('.bk-pawn-in');
+        body.classList.remove('is-hop', 'is-step'); void body.getBoundingClientRect();
+        body.classList.add(far ? 'is-hop' : 'is-step');
+      }
+      g.classList.toggle('is-win', state.winner === i);
       // Le pion tourne à l'inverse du plateau : la lumière vient toujours d'en haut à gauche.
       g.style.transform = `translate(${pos(p.c) + CELL / 2}px, ${pos(p.r) + CELL / 2}px) rotate(${-this.rotation}deg)`;
       g.classList.toggle('is-turn', interactive && state.winner === null && state.turn === i);
     });
+    if (this.trail && state.last?.type === 'move' && state.last.by === this.trail.i && state.ply > 0) {
+      const { r, c } = this.trail;
+      el('circle', { cx: pos(c) + CELL / 2, cy: pos(r) + CELL / 2, r: 1.5, fill: 'none', stroke: this.state.players[this.trail.i].color, 'stroke-width': 0.45, class: 'bk-trail' }, this.gTrail);
+    }
     this.pawns.slice(state.players.length).forEach((g) => g.remove());
     this.pawns.length = state.players.length;
 
