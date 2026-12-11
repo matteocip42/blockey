@@ -1,5 +1,5 @@
 import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } from './engine.js';
-import { Board, paintPawn, setSkin, goalFill } from './board.js';
+import { Board, paintPawn, setSkin, GOLD } from './board.js';
 import { Host, Guest } from './net.js';
 import { BOTS, botByElo } from './bot.js';
 import * as ranked from './ranked.js';
@@ -110,11 +110,9 @@ function toast(msg) {
 function modePreview(id) {
   const g = newGame({ mode: id, size: 9 });
   const s = 9, u = 10, pad = 6, W = s * u + pad * 2;
-  let out = `<svg viewBox="0 0 ${W} ${W}" aria-hidden="true">
-    <rect width="${W}" height="${W}" rx="5" fill="#cf9f62"/>
-    <rect width="${W}" height="${W}" rx="5" fill="none" stroke="rgba(60,30,10,.5)"/>`;
+  let out = `<svg viewBox="${pad} ${pad} ${s * u} ${s * u}" aria-hidden="true">`;
   for (let r = 0; r < s; r++) for (let c = 0; c < s; c++) {
-    out += `<rect x="${pad + c * u + 1}" y="${pad + r * u + 1}" width="${u - 2}" height="${u - 2}" rx="1.2" fill="#b07a40"/>`;
+    out += `<rect x="${pad + c * u + 1}" y="${pad + r * u + 1}" width="${u - 2}" height="${u - 2}" rx="1.4" fill="#cf9f62"/>`;
   }
   const goals = new Map();
   for (const p of g.players) {
@@ -124,8 +122,8 @@ function modePreview(id) {
   }
   for (const { goal, colors } of goals.values()) {
     if (goal.type === 'row') {
-      const top = goal.row === 0, h = pad + u;
-      out += `<rect x="0" y="${top ? 0 : W - h}" width="${W}" height="${h}" rx="5" fill="${goalFill(colors)}" mask="url(#bk-fade-${top ? 'top' : 'bottom'})"/>`;
+      const fill = colors.length > 1 ? GOLD : colors[0];
+      for (let c = 0; c < s; c++) out += `<rect x="${pad + c * u + 1}" y="${pad + goal.row * u + 1}" width="${u - 2}" height="${u - 2}" rx="1.4" fill="${fill}" opacity=".8" style="mix-blend-mode:color"/>`;
     } else {
       out += `<rect x="${pad + goal.c * u + 1}" y="${pad + goal.r * u + 1}" width="${u - 2}" height="${u - 2}" rx="1.2" fill="#5b3a20"/><circle cx="${pad + goal.c * u + u / 2}" cy="${pad + goal.r * u + u / 2}" r="2.6" fill="none" stroke="#d4ad63" stroke-width="1"/>`;
     }

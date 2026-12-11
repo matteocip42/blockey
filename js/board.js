@@ -18,7 +18,7 @@ export function shade(hex, t) {
 }
 
 // Dégradés et filtres partagés par tous les plateaux de la page.
-let defs;
+let defs, boardCount = 0;
 function sharedDefs() {
   if (defs) return defs;
   const holder = el('svg', { width: 0, height: 0, 'aria-hidden': 'true', style: 'position:absolute' });
@@ -50,6 +50,9 @@ function sharedDefs() {
     <filter id="bk-lift" x="-50%" y="-50%" width="200%" height="200%">
       <feDropShadow dx=".25" dy=".55" stdDeviation=".35" flood-color="#1a0d04" flood-opacity=".6"/>
     </filter>
+    <filter id="bk-tile" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy=".5" stdDeviation=".4" flood-color="#000" flood-opacity=".55"/>
+    </filter>
     <filter id="bk-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".6"/></filter>
     <linearGradient id="bk-fade-g" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
@@ -58,6 +61,8 @@ function sharedDefs() {
     <mask id="bk-fade-bottom" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#bk-fade-g)" transform="translate(0 1) scale(1 -1)"/></mask>`;
   return defs;
 }
+
+export const GOLD = '#F2C94C';
 
 // Couleur d'une ligne d'arrivée : unie, ou passant d'un joueur à l'autre s'ils la partagent.
 export function goalFill(colors) {
@@ -184,17 +189,25 @@ export class Board {
     this.size = size;
     const total = 2 * PAD + size * CELL + (size - 1) * GAP;
     this.total = total;
-    this.svg.setAttribute('viewBox', `0 0 ${total} ${total}`);
+    // Seulement les cases : pas de plateau autour, on recadre au ras des cases.
+    const m = PAD - 1;
+    this.svg.setAttribute('viewBox', `${m} ${m} ${total - 2 * m} ${total - 2 * m}`);
     this.svg.innerHTML = '';
     this.root = el('g', { class: 'bk-root' }, this.svg);
-    el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, fill: 'url(#bk-maple)', filter: 'url(#bk-slab)' }, this.root);
-    const cells = el('g', { filter: 'url(#bk-carve)' }, this.root);
+    const clipId = 'bk-tiles-' + (++boardCount);
+    const clip = el('clipPath', { id: clipId }, el('defs', {}, this.root));
+    const tiles = el('g', { filter: 'url(#bk-tile)' }, this.root);
     for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
-      el('rect', { x: pos(c), y: pos(r), width: CELL, height: CELL, rx: 1.1, fill: '#b98549', class: 'bk-cell' }, cells);
+      const a = { x: pos(c), y: pos(r), width: CELL, height: CELL, rx: 1.3 };
+      el('rect', { ...a, fill: 'url(#bk-maple)', class: 'bk-tile' }, tiles);
+      el('rect', a, clip);
     }
-    el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, filter: 'url(#bk-grain)', opacity: 0.4, class: 'bk-grain' }, this.root);
-    el('rect', { x: 0.25, y: 0.25, width: total - 0.5, height: total - 0.5, rx: 3.2, fill: 'none', stroke: 'rgba(255,236,205,.4)', 'stroke-width': 0.35 }, this.root);
-    el('rect', { x: 0, y: 0, width: total, height: total, rx: 3.4, fill: 'none', stroke: 'rgba(60,30,10,.55)', 'stroke-width': 0.4 }, this.root);
+    // Le motif du thème (fil du bois, étoiles, vagues…) ne recouvre que les cases.
+    el('rect', { x: 0, y: 0, width: total, height: total, filter: 'url(#bk-grain)', opacity: 0.4, class: 'bk-grain', 'clip-path': `url(#${clipId})` }, this.root);
+    const bevel = el('g', { class: 'bk-bevel' }, this.root);
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+      el('rect', { x: pos(c) + 0.2, y: pos(r) + 0.2, width: CELL - 0.4, height: CELL - 0.4, rx: 1.1 }, bevel);
+    }
     this.gGoals = el('g', {}, this.root);
     this.gHints = el('g', { class: 'bk-hints' }, this.root);
     this.gTrail = el('g', {}, this.root);
@@ -237,10 +250,12 @@ export class Board {
     const last = this.size - 1;
     for (const { goal, colors } of groups.values()) {
       if (goal.type === 'row') {
-        // Un dégradé de la couleur du joueur sur toute la ligne d'arrivée, qui s'efface vers le centre.
-        const top = goal.row === 0, h = PAD + CELL + GAP;
-        el('rect', { x: 0, y: top ? 0 : this.total - h, width: this.total, height: h, rx: 3.4,
-          fill: goalFill(colors), mask: `url(#bk-fade-${top ? 'top' : 'bottom'})`, class: 'bk-paint' }, this.gGoals);
+        // Les cases de la ligne d'arrivée, légèrement teintées de la couleur du joueur
+        // (en jaune quand plusieurs joueurs visent la même ligne, comme en Course).
+        const fill = colors.length > 1 ? GOLD : colors[0];
+        for (let c = 0; c < this.size; c++) {
+          el('rect', { x: pos(c), y: pos(goal.row), width: CELL, height: CELL, rx: 1.3, fill, class: 'bk-goal-tint' }, this.gGoals);
+        }
       } else {
         const x = pos(goal.c), y = pos(goal.r);
         el('rect', { x, y, width: CELL, height: CELL, rx: 1.1, fill: '#5b3a20', filter: 'url(#bk-carve)' }, this.gGoals);

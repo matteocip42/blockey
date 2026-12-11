@@ -258,7 +258,8 @@ input:disabled { opacity: .6; }
   overflow: visible;
 }
 .bk-grain { mix-blend-mode: var(--bk-blend, multiply); pointer-events: none; opacity: var(--bk-grain, .4); }
-.bk-cell { fill: var(--bk-cell, #b98549); }
+.bk-bevel rect { fill: none; stroke: rgba(255, 244, 222, .28); stroke-width: .25; pointer-events: none; }
+.bk-goal-tint { mix-blend-mode: color; opacity: .8; pointer-events: none; }
 [data-finish="mat"] .bk-gloss { opacity: .1; }
 [data-finish="metal"] .bk-gloss { opacity: .75; }
 .bk-hint { cursor: pointer; transition: opacity .16s var(--ease); animation: fade .2s var(--ease); }
