@@ -120,6 +120,7 @@ export class RankedGame {
     this.channel = sb.channel('game-' + this.id)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${this.id}` },
         (msg) => this.#take(msg.new))
+      .on('broadcast', { event: 'emote' }, ({ payload }) => this.onEmote?.(payload))
       .subscribe();
     // Filet de sécurité si le direct décroche : on relit la partie de temps en temps.
     this.poll = setInterval(() => { if (this.row?.status === 'playing') this.refresh(); }, 4000);
@@ -149,6 +150,8 @@ export class RankedGame {
     }
     return c;
   }
+
+  sendEmote(e) { this.channel?.send({ type: 'broadcast', event: 'emote', payload: { seat: this.seat, e } }); }
 
   async refresh() { try { this.#take(await call('get_game', { gid: this.id })); } catch { /* réseau */ } }
   async play(action) { this.#take(await call('play_move', { gid: this.id, action })); }

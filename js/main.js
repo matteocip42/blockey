@@ -1,5 +1,6 @@
 import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } from './engine.js';
 import { PUZZLES } from './puzzles.js';
+import * as friends from './friends.js';
 import { Board, paintPawn, setSkin, GOLD } from './board.js';
 import { timeOut } from './engine.js';
 import { Host, Guest } from './net.js';
@@ -105,7 +106,7 @@ $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
   if (to === 'local' || to === 'bot') { renderLocalSetup(); show('local'); return; }
   if (to === 'ranked') { openRanked(); return; }
   if (to === 'campaign' || to === 'atelier') { show(to); return; }
-  if (to === 'online') resetOnline();
+  if (to === 'online') { resetOnline(); renderFriends(); }
   show(to);
 }));
 $$('[data-back]').forEach((b) => b.addEventListener('click', () => history.back()));
@@ -338,7 +339,7 @@ function gradeMove(prev, s) {
     board.setBadge(by, action, g);
     // Tes coups brillants ou tes gaffes ont droit à un son et à un mot.
     const mine = app.online ? by === app.online.seat : !isBot(by);
-    if ((g === '★' || g === '!!') && mine) { fx.star(); toast(GRADE_NAMES[g] + ' !'); }
+    if ((g === '★' || g === '!!') && mine) { fx.star(); toast(GRADE_NAMES[g] + ' !'); botEmote('😮', 0.6); }
     else if (g === '??' && mine) toast(GRADE_NAMES[g]);
   };
   if (gradeWorker === null) {
@@ -462,6 +463,8 @@ function startGame(state, context = null) {
   board.setRotation(app.online || humans().length === 1 ? rotationFor(viewSeat()) : 0);
   setTool(null);
   $('#game-title').textContent = MODES[state.mode].name;
+  $('#emote-btn').hidden = !canEmote();
+  $('#emote-menu').hidden = true;
   if ($('#game').hidden) show('game');
   render();
 }
@@ -544,7 +547,7 @@ function renderPlayers() {
     const left = s.rules?.infinite || total > 12 ? '' : Array.from({ length: total }, (_, k) => `<i class="${k < p.walls ? '' : 'used'}"></i>`).join('');
     const isTurn = s.winner === null ? s.turn === i : s.winner === i;
     const you = (app.online && i === app.online.seat) || (!app.online && humans().length === 1 && i === bottomSeat && app.bots.some(Boolean)) ? ' (toi)' : '';
-    return `<div class="chip ${isTurn ? 'is-turn' : 'is-idle'}" style="--pc:${p.color}">
+    return `<div class="chip ${isTurn ? 'is-turn' : 'is-idle'}" data-seat="${i}" style="--pc:${p.color}">
       <span class="swatch"></span>
       <span class="chip-text">
         <span class="chip-name">${esc(p.name)}${p.name === 'Toi' ? '' : you}</span>
@@ -964,6 +967,7 @@ function resetOnline() {
 
 function leaveOnline() {
   if (!app.online) return;
+  if (app.online.role === 'host') friends.clearSent();
   app.online.net.close();
   app.online = null;
 }
@@ -1084,6 +1088,7 @@ async function enterRankedGame(gid) {
     if (first) startGame(row.state); else render();
   });
   app.online = { role: 'ranked', seat: null, game, net: { close: () => { clearInterval(rk.tick); game.close(); } } };
+  game.onEmote = (m) => { if (m.seat !== app.online?.seat) showEmote(m.seat, m.e); };
   try {
     await game.open();
   } catch (err) {
@@ -1145,7 +1150,8 @@ function renderSeats(names, mySeatIdx) {
 
 const inviteLink = (code) => `${location.origin}${location.pathname}?join=${code}`;
 
-$('#host-create').addEventListener('click', async () => {
+$('#host-create').addEventListener('click', () => createRoom());
+async function createRoom() {
   store.set('name', myName());
   onlineError('');
   $('#host-create').disabled = true;
@@ -1188,19 +1194,23 @@ $('#host-create').addEventListener('click', async () => {
       if (app.state && app.state.winner === null) { app.state = null; host.locked = false; show('online'); renderLobby(); }
     });
     host.on('rematch', (seat) => toast(`${host.names[seat]} veut une revanche`));
+    host.on('emote', (seat, e) => { showEmote(seat, e); host.broadcast({ t: 'emote', seat, e }); });
     host.on('error', (msg) => toast(msg));
     renderLobby();
+    return code;
   } catch (err) {
     host.close();
     $('#host-create').disabled = false;
     onlineError(err.message);
+    return null;
   }
-});
+}
 
 function hostStart() {
   const host = app.online?.net;
   if (!host || !host.full) { toast('Il manque des joueurs'); show('online'); return; }
   host.locked = true;
+  friends.clearSent();
   startGame(newGame({ mode: app.onlineMode, names: host.names, ...rulesFrom(app.opts) }));
   host.broadcast((seat) => ({ t: 'start', state: app.state, seat }));
 }
@@ -1259,8 +1269,140 @@ $('#join-form').addEventListener('submit', async (e) => {
     resetOnline();
     show('online');
   });
+  guest.on('emote', (m) => { if (m.seat !== app.online?.seat) showEmote(m.seat, m.e); });
   guest.on('error', (msg) => toast(msg));
 });
+
+// ---------- Amis et défis ----------
+async function renderFriends() {
+  const logged = ranked.hasSession();
+  $('#friends-guest').hidden = logged;
+  $('#friends-box').hidden = !logged;
+  if (!logged) return;
+  const ul = $('#friend-list');
+  let L;
+  try { L = await friends.list(); } catch { ul.innerHTML = '<li class="empty">Liste indisponible pour le moment</li>'; return; }
+  const rows = [
+    ...L.incoming.map((f) => `<li><span>${esc(f.username)}<small>veut être ton ami</small></span><button class="btn btn-primary" data-acc="${f.id}">Accepter</button><button class="btn btn-ghost x" data-del="${f.id}" aria-label="Refuser">✕</button></li>`),
+    ...L.friends.map((f) => `<li><span>${esc(f.username)}</span><button class="btn btn-primary" data-dare="${f.id}" data-name="${esc(f.username)}">Défier</button><button class="btn btn-ghost x" data-del="${f.id}" aria-label="Retirer ${esc(f.username)}">✕</button></li>`),
+    ...L.outgoing.map((f) => `<li><span>${esc(f.username)}<small>en attente</small></span><button class="btn btn-ghost x" data-del="${f.id}" aria-label="Annuler">✕</button></li>`),
+  ];
+  ul.innerHTML = rows.join('') || '<li class="empty">Ajoute un ami avec son pseudo Blockey</li>';
+}
+$('#friend-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = $('#friend-name');
+  try {
+    const r = await friends.request(input.value);
+    input.value = '';
+    toast(r.accepted ? `${r.username} et toi êtes amis` : `Demande envoyée à ${r.username}`);
+    renderFriends();
+  } catch (err) { toast(err.message); }
+});
+$('#friend-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  try {
+    if (b.dataset.acc) { await friends.accept(b.dataset.acc); toast('Nouvel ami !'); }
+    else if (b.dataset.del) { await friends.remove(b.dataset.del); }
+    else if (b.dataset.dare) {
+      b.disabled = true;
+      const code = await createRoom();
+      if (!code) return;
+      await friends.challenge(b.dataset.dare, code);
+      toast(`Défi envoyé à ${b.dataset.name} : il le verra en ouvrant Blockey`);
+      return;
+    }
+    renderFriends();
+  } catch (err) { toast(err.message); b.disabled = false; }
+});
+
+// Défis reçus : on regarde toutes les 8 secondes, sauf pendant une partie.
+const seenChallenges = new Set();
+let pendingChallenge = null;
+async function checkChallenges() {
+  if (!ranked.hasSession() || document.hidden || $('#challenge-sheet').open) return;
+  if (!$('#game').hidden && app.state && app.state.winner === null) return;
+  if (app.online) return;
+  let list;
+  try { list = await friends.incoming(); } catch { return; }
+  const c = list.find((x) => !seenChallenges.has(x.id));
+  if (!c) return;
+  seenChallenges.add(c.id);
+  pendingChallenge = c;
+  $('#challenge-title').textContent = `${c.username} te défie !`;
+  $('#challenge-sub').textContent = 'Il t’attend dans sa partie. On y va ?';
+  fx.turn();
+  $('#challenge-sheet').showModal();
+}
+setInterval(checkChallenges, 8000);
+$('#challenge-yes').addEventListener('click', () => {
+  const c = pendingChallenge;
+  $('#challenge-sheet').close();
+  if (!c) return;
+  friends.dismiss(c.id);
+  if ($('#result').open) $('#result').close();
+  show('online');
+  resetOnline();
+  renderFriends();
+  if (!$('#my-name').value) $('#my-name').value = playerName();
+  $('#join-code').value = c.code;
+  $('#join-form').requestSubmit();
+});
+$('#challenge-no').addEventListener('click', () => {
+  $('#challenge-sheet').close();
+  if (pendingChallenge) friends.dismiss(pendingChallenge.id);
+  pendingChallenge = null;
+});
+
+// ---------- Émotes ----------
+const EMOTES = [['👍', 'Bien joué'], ['😮', 'Joli !'], ['😅', 'Oups'], ['🤔', 'Hmm…'], ['😎', 'Trop facile'], ['👋', 'Salut !']];
+const emoteLabel = (e) => EMOTES.find((x) => x[0] === e)?.[1];
+$('#emote-menu').innerHTML = EMOTES.map(([e, t]) => `<button data-e="${e}"><b>${e}</b>${t}</button>`).join('');
+// Une bulle au-dessus de la pastille du joueur.
+function showEmote(seat, e) {
+  const label = emoteLabel(e);
+  const chip = $(`#game .chip[data-seat="${seat}"]`);
+  if (!label || !chip || $('#game').hidden) return;
+  document.querySelectorAll(`.emote-bubble[data-seat="${seat}"]`).forEach((b) => b.remove());
+  const r = chip.getBoundingClientRect();
+  const b = document.createElement('div');
+  b.className = 'emote-bubble';
+  b.dataset.seat = seat;
+  b.innerHTML = `<b>${e}</b>${esc(label)}`;
+  document.body.append(b);
+  const top = chip.closest('#players-top');
+  b.style.left = `${Math.max(8, Math.min(innerWidth - b.offsetWidth - 8, r.left + r.width / 2 - b.offsetWidth / 2))}px`;
+  b.style.top = top ? `${r.bottom + 6}px` : `${r.top - b.offsetHeight - 6}px`;
+  setTimeout(() => b.remove(), 2900);
+}
+function canEmote() {
+  const s = app.state;
+  return !!s && s.players.length === 2 && (!!app.online || (humans().length === 1 && app.bots.some(Boolean)));
+}
+let lastEmote = 0;
+function sendEmote(e) {
+  if (!canEmote() || Date.now() - lastEmote < 1500) return;
+  lastEmote = Date.now();
+  const me = viewSeat();
+  showEmote(me, e);
+  if (app.online?.role === 'host') app.online.net.broadcast({ t: 'emote', seat: me, e });
+  else if (app.online?.role === 'guest') app.online.net.send({ t: 'emote', e });
+  else if (app.online?.role === 'ranked') app.online.game.sendEmote(e);
+  else botEmote(['👋', '👍', '🤔', '😎'][Math.floor(Math.random() * 4)], 0.5);
+}
+// Les bots répondent parfois.
+function botEmote(e, chance = 1) {
+  if (app.online || Math.random() > chance) return;
+  const bot = app.state?.players.findIndex((_, i) => isBot(i));
+  if (bot >= 0) setTimeout(() => showEmote(bot, e), 900 + Math.random() * 700);
+}
+$('#emote-btn').addEventListener('click', (e) => { e.stopPropagation(); $('#emote-menu').hidden = !$('#emote-menu').hidden; });
+$('#emote-menu').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) { sendEmote(b.dataset.e); $('#emote-menu').hidden = true; }
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('#emote-menu')) $('#emote-menu').hidden = true; });
 
 // ---------- Revue de partie : rejouer coup par coup, avec la note et le meilleur coup ----------
 const GRADE_KIND = { '★': 'perfect', '!!': 'good', '!': 'good', '?!': 'meh', '?': 'bad', '??': 'bad' };

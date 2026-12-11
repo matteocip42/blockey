@@ -391,3 +391,43 @@ revoke all on public.admins from public, anon;
 grant select on public.admins to authenticated;
 -- Pour rendre un compte admin :
 -- insert into public.admins (user_id) select id from public.profiles where username = 'TON_PSEUDO';
+-- ---------- Amis et défis directs ----------
+create table if not exists public.friends (
+  user_id uuid not null references public.profiles(id) on delete cascade,   -- celui qui demande
+  friend_id uuid not null references public.profiles(id) on delete cascade, -- celui qui reçoit
+  status text not null default 'pending' check (status in ('pending', 'accepted')),
+  created_at timestamptz not null default now(),
+  primary key (user_id, friend_id),
+  check (user_id <> friend_id)
+);
+alter table public.friends enable row level security;
+drop policy if exists "amis_lire" on public.friends;
+create policy "amis_lire" on public.friends for select to authenticated using (auth.uid() in (user_id, friend_id));
+drop policy if exists "amis_demander" on public.friends;
+create policy "amis_demander" on public.friends for insert to authenticated with check (user_id = auth.uid() and status = 'pending');
+drop policy if exists "amis_accepter" on public.friends;
+create policy "amis_accepter" on public.friends for update to authenticated using (friend_id = auth.uid()) with check (friend_id = auth.uid() and status = 'accepted');
+drop policy if exists "amis_retirer" on public.friends;
+create policy "amis_retirer" on public.friends for delete to authenticated using (auth.uid() in (user_id, friend_id));
+revoke all on public.friends from public, anon;
+grant select, insert, update, delete on public.friends to authenticated;
+
+create table if not exists public.challenges (
+  id uuid primary key default gen_random_uuid(),
+  from_id uuid not null references public.profiles(id) on delete cascade,
+  to_id uuid not null references public.profiles(id) on delete cascade,
+  code text not null check (code ~ '^[A-Z0-9]{5}$'),
+  created_at timestamptz not null default now()
+);
+alter table public.challenges enable row level security;
+drop policy if exists "defis_lire" on public.challenges;
+create policy "defis_lire" on public.challenges for select to authenticated using (auth.uid() in (from_id, to_id));
+drop policy if exists "defis_lancer" on public.challenges;
+create policy "defis_lancer" on public.challenges for insert to authenticated with check (
+  from_id = auth.uid() and exists (
+    select 1 from public.friends f where f.status = 'accepted'
+      and ((f.user_id = from_id and f.friend_id = to_id) or (f.user_id = to_id and f.friend_id = from_id))));
+drop policy if exists "defis_retirer" on public.challenges;
+create policy "defis_retirer" on public.challenges for delete to authenticated using (auth.uid() in (from_id, to_id));
+revoke all on public.challenges from public, anon;
+grant select, insert, delete on public.challenges to authenticated;

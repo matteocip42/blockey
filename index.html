@@ -210,6 +210,17 @@
         </div>
 
         <div id="online-entry">
+          <div class="card friends" id="friends-card">
+            <h3>Mes amis</h3>
+            <p class="muted" id="friends-guest">Crée un compte pour ajouter des amis et les défier en un geste.</p>
+            <div id="friends-box" hidden>
+              <form class="friend-add" id="friend-form">
+                <input id="friend-name" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pseudo d’un ami" aria-label="Pseudo d’un ami">
+                <button class="btn btn-secondary" type="submit">Ajouter</button>
+              </form>
+              <ul class="friend-list" id="friend-list"></ul>
+            </div>
+          </div>
           <div class="card">
             <h3>Créer une partie</h3>
             <p class="muted">Tu reçois un lien à envoyer à tes amis</p>
@@ -345,9 +356,11 @@
         <button class="icon-btn" id="game-quit" aria-label="Quitter la partie"><svg class="ico"><use href="#i-back"/></svg></button>
         <span class="topbar-spacer"></span>
         <h2 id="game-title">Partie</h2>
+        <button class="icon-btn emote-btn" id="emote-btn" aria-label="Envoyer une émote" hidden>😊</button>
         <button class="icon-btn sound-btn" aria-label="Couper le son"><svg class="ico"><use href="#i-sound"/></svg></button>
         <button class="icon-btn" data-open="rules" aria-label="Règles"><svg class="ico"><use href="#i-book"/></svg></button>
       </header>
+      <div class="emote-menu" id="emote-menu" hidden></div>
       <div class="players players-top" id="players-top"></div>
       <div class="board-wrap">
         <svg class="board" id="board" role="img" aria-label="Plateau de jeu"></svg>
@@ -408,6 +421,16 @@
       <button class="btn btn-primary btn-block" id="rematch">Rejouer</button>
       <button class="btn btn-secondary btn-block" id="result-replay" hidden>Revoir la partie</button>
       <button class="btn btn-ghost btn-block" id="result-menu">Menu</button>
+    </div>
+  </dialog>
+
+  <!-- DÉFI REÇU -->
+  <dialog class="sheet" id="challenge-sheet">
+    <h2 id="challenge-title">Défi !</h2>
+    <p class="muted" id="challenge-sub">Un ami t’attend dans sa partie</p>
+    <div class="stack">
+      <button class="btn btn-primary btn-block" id="challenge-yes">Accepter</button>
+      <button class="btn btn-ghost btn-block" id="challenge-no">Refuser</button>
     </div>
   </dialog>
 

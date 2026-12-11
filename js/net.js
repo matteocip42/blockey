@@ -70,6 +70,8 @@ export class Host extends Emitter {
         this.emit('action', conn.seat, msg.action);
       } else if (msg.t === 'rematch' && conn.seat != null) {
         this.emit('rematch', conn.seat);
+      } else if (msg.t === 'emote' && conn.seat != null) {
+        this.emit('emote', conn.seat, String(msg.e || '').slice(0, 4));
       }
     });
     conn.on('close', () => {
