@@ -7,6 +7,12 @@
   <meta name="description" content="Blockey : avance, bloque, passe. Un jeu de stratégie à 2 ou 4 joueurs, sur le même téléphone ou en ligne.">
   <title>Blockey</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Blockey">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600&display=swap" rel="stylesheet">
@@ -26,6 +32,7 @@
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0115 0"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.2l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.5l6-.8z"/></symbol>
   </svg>
 
@@ -40,6 +47,7 @@
             <span class="lvl-bar"><i id="lvl-bar"></i></span>
           </div>
           <button class="icon-btn sound-btn" aria-label="Couper le son"><svg class="ico"><use href="#i-sound"/></svg></button>
+          <button class="icon-btn account-btn" id="account-btn" aria-label="Mon compte"><svg class="ico"><use href="#i-user"/></svg><span class="atelier-dot" id="account-dot" hidden></span></button>
         </div>
         <div class="home-hero">
           <svg class="home-board" id="home-board" role="img" aria-label="Un plateau de Blockey en cours de partie"></svg>
@@ -68,6 +76,38 @@
             <button class="btn btn-ghost" data-open="rules">Règles du jeu</button>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- BIENVENUE : invité ou compte -->
+    <section class="screen" id="welcome" data-screen hidden>
+      <div class="welcome">
+        <div class="welcome-hero"><svg class="welcome-board" id="welcome-board" role="img" aria-label="Un plateau de Blockey"></svg></div>
+        <div class="welcome-copy">
+          <div class="brand"><span class="block" aria-hidden="true"></span><span class="wordmark">Blockey</span></div>
+          <h1>Traverse le plateau, bloque les autres</h1>
+        </div>
+        <div class="welcome-actions" id="welcome-choice">
+          <button class="btn btn-primary btn-block" data-welcome="up">Créer un compte</button>
+          <button class="btn btn-secondary btn-block" data-welcome="in">J’ai déjà un compte</button>
+          <button class="btn btn-ghost btn-block" id="welcome-guest">Jouer en invité</button>
+          <p class="hint center">Avec un compte, ton niveau, tes étoiles, tes styles et ton Elo te suivent sur tous tes appareils</p>
+        </div>
+        <form class="card welcome-form" id="welcome-form" hidden>
+          <h3 id="welcome-title">Créer un compte</h3>
+          <div class="field">
+            <label for="welcome-name">Pseudo</label>
+            <input id="welcome-name" maxlength="16" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="3 à 16 lettres ou chiffres">
+          </div>
+          <div class="field">
+            <label for="welcome-pass">Mot de passe</label>
+            <input id="welcome-pass" type="password" autocomplete="new-password" placeholder="6 caractères minimum">
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" id="welcome-submit">Créer mon compte</button>
+          <p class="hint" id="welcome-note">Aucun e-mail demandé. Note bien ton mot de passe : il ne peut pas être récupéré</p>
+          <p class="error" id="welcome-error" role="alert" hidden></p>
+          <button class="btn btn-ghost btn-block" type="button" id="welcome-back">Retour</button>
+        </form>
       </div>
     </section>
 
@@ -260,6 +300,30 @@
       </div>
     </section>
   </div>
+
+  <!-- COMPTE -->
+  <dialog class="sheet" id="account">
+    <div id="account-in" hidden>
+      <div class="account-avatar" id="acc-initial" aria-hidden="true"></div>
+      <h2 id="acc-name"></h2>
+      <p class="muted" id="acc-sub"></p>
+      <p class="hint center">Ta progression, tes styles et ton Elo sont sauvegardés sur ton compte</p>
+      <div class="stack">
+        <button class="btn btn-secondary btn-block" data-close>Fermer</button>
+        <button class="btn btn-ghost btn-block" id="acc-out">Se déconnecter</button>
+      </div>
+    </div>
+    <div id="account-guest" hidden>
+      <div class="account-avatar" aria-hidden="true"><svg class="ico"><use href="#i-user"/></svg></div>
+      <h2>Tu joues en invité</h2>
+      <p class="muted">Ta progression reste seulement sur cet appareil. Crée un compte pour la sauvegarder et la retrouver partout</p>
+      <div class="stack">
+        <button class="btn btn-primary btn-block" data-acc="up">Créer un compte</button>
+        <button class="btn btn-secondary btn-block" data-acc="in">J’ai déjà un compte</button>
+        <button class="btn btn-ghost btn-block" data-close>Plus tard</button>
+      </div>
+    </div>
+  </dialog>
 
   <!-- FIN DE PARTIE -->
   <dialog class="sheet" id="result">

@@ -5,7 +5,7 @@ import { SUPABASE_URL, SUPABASE_KEY, EMAIL_DOMAIN } from './config.js';
 export const rankedReady = () => Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 let clientPromise = null;
-function client() {
+export function client() {
   clientPromise ??= import('https://esm.sh/@supabase/supabase-js@2.49.4').then(({ createClient }) =>
     createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, storageKey: 'blockey.auth' } }));
   return clientPromise;
@@ -58,6 +58,9 @@ export async function signIn(pseudo, password) {
   if (error) throw new Error(human(error));
   return me();
 }
+
+// Vrai s'il reste une session enregistrée sur ce téléphone (sans appel réseau).
+export const hasSession = () => { try { return !!localStorage.getItem('blockey.auth'); } catch { return false; } };
 
 export async function signOut() { await (await client()).auth.signOut(); }
 

@@ -6,6 +6,7 @@ import { BOTS, botByElo } from './bot.js';
 import * as ranked from './ranked.js';
 import { fx, soundOn, setSound } from './fx.js';
 import * as prog from './progress.js';
+import * as cloud from './cloud.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -945,18 +946,13 @@ $('#auth-form').addEventListener('submit', async (e) => {
   try {
     rk.user = rk.mode === 'in' ? await ranked.signIn(name, pass) : await ranked.signUp(name, pass);
     $('#auth-pass').value = '';
+    await enterAccount(rk.user);
     if (rk.mode === 'up') toast(`Bienvenue ${rk.user.username}`);
     renderRanked();
   } catch (err) { rankedError(err.message); }
   $('#auth-submit').disabled = false;
 });
-$('#sign-out').addEventListener('click', async () => {
-  stopSearch();
-  await ranked.signOut();
-  rk.user = null;
-  rk.mode = 'in';
-  renderRanked();
-});
+$('#sign-out').addEventListener('click', logout);
 
 async function enterRankedGame(gid) {
   const game = new ranked.RankedGame(gid, (row) => {
@@ -1167,6 +1163,100 @@ function toggleAdmin(on = !prog.isAdmin()) {
   if (adm !== null) { toggleAdmin(adm !== '0'); history.replaceState(history.state, '', location.pathname); }
 }
 
+// ---------- Compte ou invité ----------
+const acct = { user: null };
+prog.onSaved((k) => cloud.changed(k));
+let welcomeMode = null, welcomeBoard = null;
+
+function showWelcome(mode = null) {
+  welcomeMode = mode;
+  show('welcome', false);
+  history.replaceState({ screen: 'welcome' }, '', location.pathname);
+  renderWelcome();
+}
+function renderWelcome() {
+  welcomeBoard ||= new Board($('#welcome-board'));
+  if (homeDemo) welcomeBoard.render(colorize(homeDemo, 0));
+  $('#welcome-choice').hidden = !!welcomeMode;
+  $('#welcome-form').hidden = !welcomeMode;
+  $('#welcome-error').hidden = true;
+  if (!welcomeMode) return;
+  const up = welcomeMode === 'up';
+  $('#welcome-title').textContent = up ? 'Créer un compte' : 'Se connecter';
+  $('#welcome-submit').textContent = up ? 'Créer mon compte' : 'Se connecter';
+  $('#welcome-pass').autocomplete = up ? 'new-password' : 'current-password';
+  $('#welcome-note').hidden = !up;
+  $('#welcome-name').focus();
+}
+function enterHome() {
+  show('home', false);
+  history.replaceState({ screen: 'home' }, '', location.pathname);
+}
+$$('[data-welcome]').forEach((b) => b.addEventListener('click', () => { welcomeMode = b.dataset.welcome; renderWelcome(); }));
+$('#welcome-back').addEventListener('click', () => {
+  // Un invité qui voulait créer son compte revient à l'accueil du jeu.
+  if (store.get('guest', false)) enterHome(); else { welcomeMode = null; renderWelcome(); }
+});
+$('#welcome-guest').addEventListener('click', () => { store.set('guest', true); enterHome(); });
+$('#welcome-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#welcome-name').value.trim(), pass = $('#welcome-pass').value, up = welcomeMode === 'up';
+  const err = $('#welcome-error');
+  err.hidden = true;
+  $('#welcome-submit').disabled = true;
+  try {
+    const user = up ? await ranked.signUp(name, pass) : await ranked.signIn(name, pass);
+    $('#welcome-pass').value = '';
+    await enterAccount(user);
+    enterHome();
+    toast(up ? `Bienvenue ${user.username} !` : `Content de te revoir, ${user.username}`);
+  } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+  $('#welcome-submit').disabled = false;
+});
+
+// Connecté : on récupère la sauvegarde du compte et on la fusionne avec ce téléphone.
+async function enterAccount(user) {
+  acct.user = user;
+  rk.user = user;
+  store.set('guest', false);
+  try { await cloud.start(user.id); } catch { toast('Sauvegarde en ligne indisponible pour le moment'); }
+  applyLook();
+  if (!$('#home').hidden) renderHome();
+  renderAccountButton();
+}
+async function logout() {
+  stopSearch();
+  try { await cloud.push(); } catch { /* hors ligne */ }
+  cloud.stop();
+  await ranked.signOut().catch(() => {});
+  acct.user = null;
+  rk.user = null;
+  cloud.clearLocal();
+  store.set('guest', false);
+  applyLook();
+  $('#account').open && $('#account').close();
+  renderAccountButton();
+  showWelcome();
+}
+function renderAccountButton() {
+  $('#account-dot').hidden = !!acct.user;
+  $('#account-btn').setAttribute('aria-label', acct.user ? `Mon compte (${acct.user.username})` : 'Jouer en invité : créer un compte');
+}
+$('#account-btn').addEventListener('click', () => {
+  const u = acct.user;
+  $('#account-in').hidden = !u;
+  $('#account-guest').hidden = !!u;
+  if (u) {
+    const lvl = prog.levelOf(prog.xp()).lvl, t = prog.tierOf(u.elo);
+    $('#acc-initial').textContent = u.username[0].toUpperCase();
+    $('#acc-name').textContent = u.username;
+    $('#acc-sub').textContent = `Niveau ${lvl} · ${u.elo} Elo · ${t.name}`;
+  }
+  $('#account').showModal();
+});
+$$('[data-acc]').forEach((b) => b.addEventListener('click', () => { $('#account').close(); showWelcome(b.dataset.acc); }));
+$('#acc-out').addEventListener('click', logout);
+
 // Lien d'invitation : ?join=CODE
 const joinParam = new URLSearchParams(location.search).get('join');
 if (joinParam) {
@@ -1176,3 +1266,15 @@ if (joinParam) {
   history.replaceState({ screen: 'online' }, '', location.pathname);
   ($('#my-name').value ? $('#join-btn') : $('#my-name')).focus();
 }
+
+// ---------- Démarrage ----------
+// Première visite : écran de bienvenue (invité ou compte). Ensuite on arrive directement à l'accueil.
+renderAccountButton();
+if (!ranked.hasSession() && !store.get('guest', false) && !joinParam) showWelcome();
+if (ranked.hasSession()) {
+  ranked.me().then((u) => {
+    if (u) enterAccount(u);
+    else if (!store.get('guest', false) && !joinParam) showWelcome();
+  }).catch(() => { /* hors ligne : on joue avec la copie du téléphone */ });
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

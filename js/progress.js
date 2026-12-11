@@ -2,7 +2,9 @@
 import { newGame, wallProblem, MODES } from './engine.js';
 
 const get = (k, d) => { try { return JSON.parse(localStorage.getItem('blockey.' + k)) ?? d; } catch { return d; } };
-const set = (k, v) => { try { localStorage.setItem('blockey.' + k, JSON.stringify(v)); } catch { /* privé */ } };
+let onSave = null;
+export function onSaved(fn) { onSave = fn; }
+const set = (k, v) => { try { localStorage.setItem('blockey.' + k, JSON.stringify(v)); } catch { /* privé */ } onSave?.(k); };
 
 // ---------- Expérience et niveau ----------
 // Le niveau n coûte 80 + 40·(n-1) XP de plus que le précédent.

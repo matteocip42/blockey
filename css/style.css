@@ -566,3 +566,32 @@ kbd {
 .bk-badge-bad circle { fill: #dc3b30; }
 @keyframes badge-pop { from { transform: scale(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .bk-badge-in { animation: none; } }
+
+/* ---------- Appli installée : encoches et barre du bas ---------- */
+.screen { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+
+/* ---------- Bienvenue ---------- */
+.welcome {
+  flex: 1; width: 100%; max-width: 440px; margin: 0 auto;
+  display: grid; gap: 28px; align-content: center;
+  padding: 32px 24px;
+}
+.welcome-hero { display: grid; place-items: center; }
+.welcome-board { width: min(68vw, 240px); aspect-ratio: 1; overflow: visible; }
+.welcome-copy { display: flex; flex-direction: column; gap: 12px; }
+.welcome-copy h1 { margin: 0; font-size: 30px; line-height: 1.06; letter-spacing: -.02em; }
+.welcome-actions { display: flex; flex-direction: column; gap: 8px; }
+.welcome-actions[hidden], .welcome-form[hidden] { display: none; }
+.welcome-form { gap: 14px; }
+.welcome-form h3 { margin: 0; font-size: 20px; }
+
+/* ---------- Compte ---------- */
+.account-btn { position: relative; }
+.account-btn .atelier-dot { top: 6px; right: 6px; }
+.account-avatar {
+  width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 28px; font-weight: 600;
+  background: var(--raised-2); color: var(--text);
+}
+.account-avatar .ico { width: 30px; height: 30px; }
+#account-in[hidden], #account-guest[hidden] { display: none; }
