@@ -186,8 +186,11 @@ class Search {
 // Juge un coup joué (parties à deux) en le comparant aux meilleurs coups possibles.
 // Renvoie '★' (excellent), '!!' (très bon), '!' (bon), '?!' (moyen), '?' (nul), '??' (très nul) ou null (coup correct).
 const same = (a, b) => a.type === b.type && a.r === b.r && a.c === b.c && (a.type === 'move' || a.o === b.o);
-export function grade(state, action, seat, { depth = 3, budget = 450 } = {}) {
-  if (state.players.length !== 2 || state.winner !== null) return null;
+export const grade = (...a) => gradeFull(...a).grade;
+// Même chose, avec en plus le meilleur coup trouvé (pour la revue de partie).
+export function gradeFull(state, action, seat, { depth = 3, budget = 450 } = {}) {
+  const out = (grade, best = null) => ({ grade, best });
+  if (state.players.length !== 2 || state.winner !== null) return out(null);
   const S = new Search(state, { topK: 10 });
   const roots = S.candidates(seat, 14).map((x) => x.a);
   if (!roots.some((a) => same(a, action))) roots.push({ ...action });
@@ -206,24 +209,26 @@ export function grade(state, action, seat, { depth = 3, budget = 450 } = {}) {
       break;
     }
   }
-  if (!scores) return null;
+  if (!scores) return out(null);
   const k = roots.findIndex((a) => same(a, action));
   const played = scores[k], sorted = [...scores].sort((x, y) => y - x), best = sorted[0];
-  if (played >= WIN / 2) return null; // il arrive : rien à commenter
-  if (best >= WIN / 2 || (played <= -WIN / 2 && best > -WIN / 2)) return '??'; // victoire ratée ou défaite offerte
+  const top = roots[scores.indexOf(best)];
+  const bestAction = top && !same(top, action) && best - played > 1 ? { type: top.type, r: top.r, c: top.c, ...(top.o ? { o: top.o } : {}) } : null;
+  if (played >= WIN / 2) return out(null); // il arrive : rien à commenter
+  if (best >= WIN / 2 || (played <= -WIN / 2 && best > -WIN / 2)) return out('??', bestAction); // victoire ratée ou défaite offerte
   const loss = best - played;
-  if (loss >= 40) return '??';
-  if (loss >= 15) return '?';
-  if (loss >= 7) return '?!';
-  if (loss > 1) return null;
+  if (loss >= 40) return out('??', bestAction);
+  if (loss >= 15) return out('?', bestAction);
+  if (loss >= 7) return out('?!', bestAction);
+  if (loss > 1) return out(null, bestAction);
   // Le meilleur coup : on regarde de combien il dépasse le simple pas en avant et le 2e meilleur.
   const bestStep = Math.max(...scores.filter((_, i) => roots[i].type === 'move'));
   // Un mur se juge sur ce qu'il rapporte de plus qu'avancer ; un pas, sur l'écart avec le 2e meilleur coup.
   const v = action.type === 'wall' ? played - bestStep : (played - (sorted[1] ?? -Infinity) - 20) / 2;
-  if (v >= 28) return '★';
-  if (v >= 15) return '!!';
-  if (v >= 6) return '!';
-  return null;
+  if (v >= 28) return out('★');
+  if (v >= 15) return out('!!');
+  if (v >= 6) return out('!');
+  return out(null);
 }
 
 // Choisit le coup du bot assis à la place « seat ».

@@ -288,6 +288,15 @@ export class Board {
 
   clearBadges() { if (this.gBadge) this.gBadge.innerHTML = ''; }
 
+  // Revue de partie : montre le meilleur coup (mur fantôme vert ou case entourée).
+  showBest(action) {
+    if (!this.gGhost) return;
+    this.gGhost.innerHTML = '';
+    if (!action) return;
+    if (action.type === 'wall') { drawWall(this.gGhost, action, '#3fae4f', 'bk-best'); return; }
+    el('circle', { cx: pos(action.c) + CELL / 2, cy: pos(action.r) + CELL / 2, r: CELL / 2 - 0.9, class: 'bk-best-cell' }, this.gGhost);
+  }
+
   setRotation(deg) {
     this.rotation = ((deg % 360) + 360) % 360;
   }

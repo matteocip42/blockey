@@ -1,12 +1,12 @@
 // Fait réfléchir les bots hors de la page, pour que l'écran ne se fige jamais.
-import { think, grade } from './bot.js';
+import { think, gradeFull } from './bot.js';
 
 self.onmessage = (e) => {
   if (e.data.kind === 'grade') {
     const { id, state, action, seat } = e.data;
-    let g = null;
-    try { g = grade(state, action, seat); } catch { /* pas de note */ }
-    self.postMessage({ id, grade: g });
+    let g = { grade: null, best: null };
+    try { g = gradeFull(state, action, seat); } catch { /* pas de note */ }
+    self.postMessage({ id, grade: g.grade, best: g.best });
     return;
   }
   const { id, state, seat, elo } = e.data;

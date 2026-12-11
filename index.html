@@ -84,6 +84,30 @@
       </div>
     </section>
 
+    <!-- REVUE DE PARTIE -->
+    <section class="screen game" id="replay" data-screen hidden>
+      <header class="topbar">
+        <button class="icon-btn" data-back aria-label="Retour"><svg class="ico"><use href="#i-back"/></svg></button>
+        <span class="topbar-spacer"></span>
+        <h2>Revue de la partie</h2>
+        <span class="tuto-count" id="rp-count"></span>
+      </header>
+      <div class="tuto-card rp-card">
+        <h3 id="rp-title"></h3>
+        <p id="rp-text"></p>
+      </div>
+      <div class="board-wrap">
+        <svg class="board" id="rp-board" role="img" aria-label="Position de la partie"></svg>
+      </div>
+      <div class="rp-strip" id="rp-strip" aria-label="Coups de la partie"></div>
+      <div class="actions rp-nav">
+        <button class="wall-pick" id="rp-first" aria-label="Début">⏮</button>
+        <button class="wall-pick" id="rp-prev" aria-label="Coup précédent">◀</button>
+        <button class="wall-pick" id="rp-next" aria-label="Coup suivant">▶</button>
+        <button class="wall-pick" id="rp-last" aria-label="Fin">⏭</button>
+      </div>
+    </section>
+
     <!-- TUTORIEL -->
     <section class="screen game" id="tutorial" data-screen hidden>
       <header class="topbar">
@@ -373,6 +397,7 @@
     </div>
     <div class="stack">
       <button class="btn btn-primary btn-block" id="rematch">Rejouer</button>
+      <button class="btn btn-secondary btn-block" id="result-replay" hidden>Revoir la partie</button>
       <button class="btn btn-ghost btn-block" id="result-menu">Menu</button>
     </div>
   </dialog>

@@ -88,6 +88,8 @@ window.addEventListener('popstate', (e) => {
   if (target !== 'game' && target !== 'online') leaveOnline();
   if (target !== 'ranked' && rk.cancel) stopSearch();
   show(target === 'game' && !app.state ? 'home' : target, false);
+  // Retour de la revue : on retrouve l'écran de fin.
+  if (target === 'game' && app.state && app.state.winner !== null && !$('#result').open) $('#result').showModal();
 });
 history.replaceState({ screen: 'home' }, '', location.href);
 
@@ -327,7 +329,7 @@ function gradeMove(prev, s) {
   const show = (g) => {
     // Chaque coup jugé compte pour le bilan de fin de partie (même un coup simplement correct).
     if (game === app.gameId) {
-      app.grades.push({ by, g: g || 'ok' });
+      app.moves[ply] = { prev, next: s, action, by, g: g || 'ok', best: show.best || null };
       if ($('#result').open) renderReview();
     }
     // Pastille : toujours valable si ce joueur n'a pas rejoué depuis (et que c'est la même partie).
@@ -346,16 +348,23 @@ function gradeMove(prev, s) {
   if (gradeWorker) {
     gradeWorker.cbs ||= new Map();
     gradeWorker.cbs.set(job, show);
-    gradeWorker.cb = (d) => { const f = gradeWorker.cbs.get(d.id); gradeWorker.cbs.delete(d.id); f?.(d.grade); };
+    gradeWorker.cb = (d) => { const f = gradeWorker.cbs.get(d.id); gradeWorker.cbs.delete(d.id); if (f) { f.best = d.best; f(d.grade); } };
     gradeWorker.postMessage({ kind: 'grade', id: job, state: prev, action, seat: by });
   } else {
-    import('./bot.js').then(({ grade }) => setTimeout(() => show(grade(prev, action, by)), 30));
+    import('./bot.js').then(({ gradeFull }) => setTimeout(() => { const r = gradeFull(prev, action, by); show.best = r.best; show(r.grade); }, 30));
   }
 }
 
 // Tableau du bilan dans l'écran de fin : une colonne par joueur (toi à gauche quand tu joues seul).
+// Coups jugés de la partie en cours, dans l'ordre (un retour en arrière efface les coups annulés).
+function gradedMoves() {
+  const s = app.state;
+  return Object.entries(app.moves || {}).filter(([ply]) => s && +ply <= s.ply).sort((a, b) => a[0] - b[0]).map(([ply, m]) => ({ ply: +ply, ...m }));
+}
 function renderReview() {
+  app.grades = gradedMoves();
   const s = app.state, box = $('#result-review');
+  $('#result-replay').hidden = !s || s.players.length !== 2 || !app.grades.length;
   box.hidden = !s || s.players.length !== 2 || !app.grades.length;
   if (box.hidden) return;
   const duel = app.online || humans().length === 1;
@@ -439,7 +448,7 @@ function startGame(state, context = null) {
   app.gradePly = state.ply;
   app.gradePrev = state;
   app.gameId = (app.gameId || 0) + 1;
-  app.grades = [];
+  app.moves = {};
   board.clearBadges();
   app.turnStart = performance.now();
   app.prevPos = state.players.map((p) => [p.r, p.c]);
@@ -1184,6 +1193,59 @@ $('#join-form').addEventListener('submit', async (e) => {
     show('online');
   });
   guest.on('error', (msg) => toast(msg));
+});
+
+// ---------- Revue de partie : rejouer coup par coup, avec la note et le meilleur coup ----------
+const GRADE_KIND = { '★': 'perfect', '!!': 'good', '!': 'good', '?!': 'meh', '?': 'bad', '??': 'bad' };
+const GRADE_WORD = { '★': 'Excellent', '!!': 'Très bon', '!': 'Bon', '?!': 'Moyen', '?': 'Nul', '??': 'Très nul', ok: 'Correct' };
+const rp = { board: null, moves: [], i: 0, seat: 0, players: null };
+function openReplay() {
+  rp.moves = gradedMoves();
+  if (!rp.moves.length) return;
+  rp.board ||= new Board($('#rp-board'), {});
+  rp.seat = app.online || humans().length === 1 ? viewSeat() : 0;
+  rp.players = view(app.state).players;
+  rp.board.setRotation(app.online || humans().length === 1 ? rotationFor(viewSeat()) : 0);
+  $('#rp-strip').innerHTML = rp.moves.map((m, k) => {
+    const g = m.g === 'ok' ? '' : m.g;
+    return `<button data-k="${k}" style="--pc:${rp.players[m.by].color}"><i></i>${k + 1}${g ? `<span class="g-${GRADE_KIND[g]}">${g}</span>` : ''}</button>`;
+  }).join('');
+  $('#result').close();
+  show('replay');
+  // On commence sur la première erreur de ta part, sinon sur le premier coup.
+  const firstBad = rp.moves.findIndex((m) => m.by === rp.seat && ['??', '?', '?!'].includes(m.g));
+  replayAt(firstBad >= 0 ? firstBad : 0);
+}
+function replayAt(k) {
+  rp.i = Math.max(0, Math.min(rp.moves.length - 1, k));
+  const m = rp.moves[rp.i];
+  const st = { ...m.next, players: m.next.players.map((p, i) => ({ ...p, color: rp.players[i].color, shape: rp.players[i].shape })) };
+  rp.board.render(st, { interactive: false });
+  rp.board.clearBadges();
+  if (m.g !== 'ok') rp.board.setBadge(m.by, m.action, m.g);
+  rp.board.showBest(m.best);
+  const who = m.by === rp.seat && (app.online || humans().length === 1) ? 'Toi' : rp.players[m.by].name;
+  const what = m.action.type === 'wall' ? 'pose un mur' : 'avance';
+  $('#rp-count').textContent = `${rp.i + 1}/${rp.moves.length}`;
+  $('#rp-title').innerHTML = `${m.g !== 'ok' ? `<i class="rv-badge rv-${GRADE_KIND[m.g]}">${m.g}</i>` : ''}${esc(who)} ${what} · ${GRADE_WORD[m.g]}`;
+  $('#rp-text').textContent = m.best
+    ? `Meilleur coup : ${m.best.type === 'wall' ? 'le mur montré en vert' : 'aller sur la case entourée en vert'}.`
+    : m.g === 'ok' ? 'Un coup correct.' : ['★', '!!', '!'].includes(m.g) ? 'C’était le meilleur coup.' : 'Rien de mieux à trouver ici.';
+  $('#rp-first').disabled = $('#rp-prev').disabled = rp.i === 0;
+  $('#rp-last').disabled = $('#rp-next').disabled = rp.i === rp.moves.length - 1;
+  $$('#rp-strip button').forEach((b) => b.classList.toggle('is-on', +b.dataset.k === rp.i));
+  $(`#rp-strip button[data-k="${rp.i}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+$('#result-replay').addEventListener('click', openReplay);
+$('#rp-first').addEventListener('click', () => replayAt(0));
+$('#rp-prev').addEventListener('click', () => replayAt(rp.i - 1));
+$('#rp-next').addEventListener('click', () => replayAt(rp.i + 1));
+$('#rp-last').addEventListener('click', () => replayAt(rp.moves.length - 1));
+$('#rp-strip').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) replayAt(+b.dataset.k); });
+document.addEventListener('keydown', (e) => {
+  if ($('#replay').hidden) return;
+  if (e.key === 'ArrowLeft') replayAt(rp.i - 1);
+  if (e.key === 'ArrowRight') replayAt(rp.i + 1);
 });
 
 // ---------- Tutoriel ----------

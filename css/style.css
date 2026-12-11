@@ -654,3 +654,18 @@ kbd {
 .rv-meh { background: #e8922c; }
 .rv-bad { background: #dc3b30; }
 @media (max-height: 720px) { .rv-row { min-height: 24px; font-size: 13px; } .review { margin-top: 10px; padding: 8px 10px; } }
+
+/* ---------- Revue de partie ---------- */
+.bk-best { opacity: .85; pointer-events: none; }
+.bk-best-cell { fill: rgba(63,174,79,.4); stroke: #5fd06f; stroke-width: .8; stroke-dasharray: 1.4 .9; pointer-events: none; }
+.rp-card h3 { display: flex; align-items: center; gap: 8px; }
+.rp-card .rv-badge { width: 24px; height: 24px; }
+.rp-nav { gap: 10px; }
+.rp-nav .wall-pick { font-size: 18px; color: var(--text); }
+.rp-nav .wall-pick:disabled { opacity: .35; }
+.rp-strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 16px 2px; scrollbar-width: none; }
+.rp-strip::-webkit-scrollbar { display: none; }
+.rp-strip button { flex: none; min-width: 34px; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text-2); font: 600 12px/1 system-ui, sans-serif; display: inline-flex; align-items: center; gap: 4px; }
+.rp-strip button i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
+.rp-strip button.is-on { border-color: var(--text); color: var(--text); background: var(--raised); }
+.rp-strip .g-perfect { color: #e8b923; } .rp-strip .g-good { color: #3fae4f; } .rp-strip .g-meh { color: #e8922c; } .rp-strip .g-bad { color: #dc3b30; }
