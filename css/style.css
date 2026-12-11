@@ -216,7 +216,7 @@ input:disabled { opacity: .6; }
 .seat em { margin-left: auto; font-style: normal; font-size: 13px; color: var(--muted); }
 
 /* ---------- Partie ---------- */
-.game { height: 100dvh; min-height: 0; padding-bottom: 12px; }
+.game { height: 100vh; height: var(--app-h, 100dvh); min-height: 0; }
 .players { display: flex; gap: 8px; padding: 0 16px; justify-content: center; }
 .chip {
   --pc: #fff;
@@ -229,9 +229,9 @@ input:disabled { opacity: .6; }
 .chip.is-turn { background: var(--raised); border-color: var(--pc); box-shadow: inset 0 0 0 1px var(--pc); }
 .chip.is-idle { opacity: .66; }
 .chip .swatch { width: 22px; height: 22px; }
-.chip-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.chip-text { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; line-height: 1.25; }
 .chip-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chip-meta { font-size: 13px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chip-meta { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .chip-meta span + span::before { content: '·'; margin: 0 6px; color: var(--muted); }
 .compact .chip-meta { display: flex; flex-wrap: wrap; column-gap: 8px; }
 .compact .chip-meta span + span::before { content: none; }
@@ -569,6 +569,22 @@ kbd {
 
 /* ---------- Appli installée : encoches et barre du bas ---------- */
 .screen { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+/* En partie : tout doit tenir dans la hauteur réellement visible (mesurée en JS, barres du navigateur comprises). */
+.screen.game { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.chip-clock { margin-left: 8px; }
+/* Petits écrans (ou barres du navigateur affichées) : on resserre la partie. */
+@media (max-height: 720px) {
+  .game .topbar { min-height: 46px; padding-block: 0; }
+  .game .chip { min-height: 44px; padding: 6px 10px; }
+  .game .board-wrap { padding: 8px 12px; }
+  .game .actions { padding-top: 6px; }
+  .game .wall-pick, .game .confirm { width: 54px; height: 54px; border-radius: 12px; }
+  .game .status { font-size: 14px; min-height: 20px; }
+}
+@media (max-height: 600px) {
+  .game .chip-walls { display: none; }
+  .game .wall-pick, .game .confirm { width: 48px; height: 48px; }
+}
 
 /* ---------- Bienvenue ---------- */
 .welcome {
@@ -595,3 +611,5 @@ kbd {
 }
 .account-avatar .ico { width: 30px; height: 30px; }
 #account-in[hidden], #account-guest[hidden] { display: none; }
+/* Avec une pendule, le nombre de murs est déjà écrit : on enlève les petits traits pour laisser la place au nom. */
+.chip-clock ~ .chip-walls { display: none; }

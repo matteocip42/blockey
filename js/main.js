@@ -8,6 +8,16 @@ import { fx, soundOn, setSound } from './fx.js';
 import * as prog from './progress.js';
 import * as cloud from './cloud.js';
 
+// Hauteur réellement visible de l'écran : sur certains téléphones, 100vh déborde sous la barre du navigateur.
+function fitHeight() {
+  const h = window.visualViewport?.height || window.innerHeight;
+  document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
+}
+fitHeight();
+window.addEventListener('resize', fitHeight);
+window.visualViewport?.addEventListener('resize', fitHeight);
+window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
+
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
