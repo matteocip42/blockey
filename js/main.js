@@ -310,18 +310,27 @@ function botWorker() {
 }
 // ---------- Qualité des coups (!!, !, ?!, ?, ??) ----------
 let gradeWorker = null, gradeJob = 0;
-const GRADE_NAMES = { '★': 'Coup parfait', '!!': 'Coup brillant', '!': 'Bon coup', '?': 'Erreur', '??': 'Gaffe' };
+const GRADE_NAMES = { '★': 'Coup parfait', '!!': 'Coup brillant', '!': 'Bon coup', '?!': 'Coup moyen', '?': 'Erreur', '??': 'Gaffe' };
+// Bilan de fin de partie : les 6 catégories, dans l'ordre.
+const REVIEW = [['★', 'Excellent'], ['!!', 'Très bon'], ['!', 'Bon'], ['?!', 'Moyen'], ['?', 'Nul'], ['??', 'Très nul']];
+// Précision : un coup correct ou meilleur vaut 100, un moyen 60, un nul 25, un très nul 0.
+const ACCURACY = { '?!': 60, '?': 25, '??': 0 };
 const gradeJobs = {};
 function gradeMove(prev, s) {
   if (!s.last) return;
   const by = s.last.by;
   board.setBadge(by, null);
   if (!prev || prev.ply !== s.ply - 1 || s.players.length !== 2) return;
-  const job = ++gradeJob, ply = s.ply, last = s.last;
+  const job = ++gradeJob, ply = s.ply, last = s.last, game = app.gameId;
   gradeJobs[by] = job;
   const action = last.type === 'wall' ? { type: 'wall', r: last.r, c: last.c, o: last.o } : { type: 'move', r: last.r, c: last.c };
   const show = (g) => {
-    // Toujours valable si ce joueur n'a pas rejoué depuis (et que c'est la même partie).
+    // Chaque coup jugé compte pour le bilan de fin de partie (même un coup simplement correct).
+    if (game === app.gameId) {
+      app.grades.push({ by, g: g || 'ok' });
+      if ($('#result').open) renderReview();
+    }
+    // Pastille : toujours valable si ce joueur n'a pas rejoué depuis (et que c'est la même partie).
     if (gradeJobs[by] !== job || !g || !app.state || app.state.ply < ply || app.state.ply > ply + 1) return;
     board.setBadge(by, action, g);
     // Tes coups brillants ou tes gaffes ont droit à un son et à un mot.
@@ -342,6 +351,27 @@ function gradeMove(prev, s) {
   } else {
     import('./bot.js').then(({ grade }) => setTimeout(() => show(grade(prev, action, by)), 30));
   }
+}
+
+// Tableau du bilan dans l'écran de fin : une colonne par joueur (toi à gauche quand tu joues seul).
+function renderReview() {
+  const s = app.state, box = $('#result-review');
+  box.hidden = !s || s.players.length !== 2 || !app.grades.length;
+  if (box.hidden) return;
+  const duel = app.online || humans().length === 1;
+  const a = duel ? viewSeat() : 0, b = 1 - a, v = view(s);
+  const count = (seat, g) => app.grades.filter((x) => x.by === seat && x.g === g).length;
+  const acc = (seat) => {
+    const mine = app.grades.filter((x) => x.by === seat);
+    return mine.length ? Math.round(mine.reduce((t, x) => t + (ACCURACY[x.g] ?? 100), 0) / mine.length) : null;
+  };
+  // Nom court pour tenir dans la colonne : « Apprenti 800 » devient « Apprenti ».
+  const name = (seat) => (duel && seat === a ? 'Toi' : isBot(seat) ? v.players[seat].name.split(' ')[0] : v.players[seat].name);
+  const accA = acc(a), accB = acc(b);
+  $('#result-review').innerHTML = `
+    <div class="rv-row rv-head"><span>Bilan des coups</span><span style="--pc:${v.players[a].color}">${esc(name(a))}</span><span style="--pc:${v.players[b].color}">${esc(name(b))}</span></div>
+    ${REVIEW.map(([g, label]) => `<div class="rv-row"><span><i class="rv-badge rv-${g === '★' ? 'perfect' : g.includes('?') ? (g === '?!' ? 'meh' : 'bad') : 'good'}">${g}</i>${label}</span><b>${count(a, g)}</b><b>${count(b, g)}</b></div>`).join('')}
+    <div class="rv-row rv-acc"><span>Précision</span><b>${accA ?? '–'}${accA === null ? '' : ' %'}</b><b>${accB ?? '–'}${accB === null ? '' : ' %'}</b></div>`;
 }
 
 function isBot(i) { return !app.online && !!app.bots[i]; }
@@ -408,6 +438,8 @@ function startGame(state, context = null) {
   app.clockPly = state.ply;
   app.gradePly = state.ply;
   app.gradePrev = state;
+  app.gameId = (app.gameId || 0) + 1;
+  app.grades = [];
   board.clearBadges();
   app.turnStart = performance.now();
   app.prevPos = state.players.map((p) => [p.r, p.c]);
@@ -575,6 +607,7 @@ function showResult() {
   $('#result-unlock').hidden = true;
   const w = view(s).players[s.winner];
   const solo = !app.online && humans().length === 1 && app.bots.some(Boolean);
+  renderReview();
   $('#result-stars').hidden = true;
   $('#result-xp').hidden = true;
   if (app.online?.role === 'ranked') { showRankedResult(); return; }

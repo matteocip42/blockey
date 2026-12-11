@@ -184,7 +184,7 @@ class Search {
 }
 
 // Juge un coup joué (parties à deux) en le comparant aux meilleurs coups possibles.
-// Renvoie '★' (coup parfait), '!!' (brillant), '!' (bon coup), '?' (erreur), '??' (gaffe) ou null.
+// Renvoie '★' (excellent), '!!' (très bon), '!' (bon), '?!' (moyen), '?' (nul), '??' (très nul) ou null (coup correct).
 const same = (a, b) => a.type === b.type && a.r === b.r && a.c === b.c && (a.type === 'move' || a.o === b.o);
 export function grade(state, action, seat, { depth = 3, budget = 450 } = {}) {
   if (state.players.length !== 2 || state.winner !== null) return null;
@@ -214,6 +214,7 @@ export function grade(state, action, seat, { depth = 3, budget = 450 } = {}) {
   const loss = best - played;
   if (loss >= 40) return '??';
   if (loss >= 15) return '?';
+  if (loss >= 7) return '?!';
   if (loss > 1) return null;
   // Le meilleur coup : on regarde de combien il dépasse le simple pas en avant et le 2e meilleur.
   const bestStep = Math.max(...scores.filter((_, i) => roots[i].type === 'move'));

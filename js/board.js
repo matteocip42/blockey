@@ -63,7 +63,7 @@ function sharedDefs() {
 }
 
 export const GOLD = '#F2C94C';
-const BADGE = { '★': 'perfect', '!!': 'good', '!': 'good', '?': 'bad', '??': 'bad' };
+const BADGE = { '★': 'perfect', '!!': 'good', '!': 'good', '?!': 'meh', '?': 'bad', '??': 'bad' };
 
 // Couleur d'une ligne d'arrivée : unie, ou passant d'un joueur à l'autre s'ils la partagent.
 export function goalFill(colors) {
