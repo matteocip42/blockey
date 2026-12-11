@@ -123,17 +123,23 @@ function wallRect(w) {
     : { x: pos(w.c) + CELL - 0.15, y: pos(w.r) + 0.2, width: GAP + 0.3, height: 2 * CELL + GAP - 0.4 };
 }
 
-// Un mur : bloc de noyer avec un filet de la couleur de celui qui l'a posé.
+// Dégradé d'un mur peint de la couleur du joueur, éclairé par le haut (ou la gauche).
+function wallFill(color, o) {
+  const id = `bk-wf-${o}-${color.slice(1)}`;
+  if (!document.getElementById(id)) {
+    const g = el('linearGradient', { id, x1: '0', y1: '0', x2: o === 'h' ? '0' : '1', y2: o === 'h' ? '1' : '0' }, sharedDefs());
+    for (const [off, t] of [[0, 0.35], [0.45, 0], [1, -0.4]]) el('stop', { offset: String(off), 'stop-color': t ? shade(color, t) : color }, g);
+  }
+  return `url(#${id})`;
+}
+
+// Un mur : peint en entier de la couleur de celui qui l'a posé (en bois s'il est neutre).
 function drawWall(parent, w, color, cls = '') {
   const r = wallRect(w);
   const g = el('g', { class: 'bk-wall ' + cls }, parent);
-  el('rect', { ...r, rx: 0.8, fill: `url(#bk-walnut-${w.o})`, filter: 'url(#bk-lift)' }, g);
-  el('rect', { x: r.x + 0.25, y: r.y + 0.2, width: r.width - 0.5, height: r.height - 0.4, rx: 0.5, fill: 'none', stroke: 'rgba(255,220,180,.16)', 'stroke-width': 0.2 }, g);
-  if (color) {
-    const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
-    const inlay = w.o === 'h' ? { x: cx - 3, y: cy - 0.4, width: 6, height: 0.8 } : { x: cx - 0.4, y: cy - 3, width: 0.8, height: 6 };
-    el('rect', { ...inlay, rx: 0.3, fill: color }, g);
-  }
+  el('rect', { ...r, rx: 0.8, fill: color ? wallFill(color, w.o) : `url(#bk-walnut-${w.o})`, filter: 'url(#bk-lift)',
+    stroke: color ? shade(color, -0.55) : 'none', 'stroke-width': 0.2 }, g);
+  el('rect', { x: r.x + 0.25, y: r.y + 0.2, width: r.width - 0.5, height: r.height - 0.4, rx: 0.5, fill: 'none', stroke: 'rgba(255,255,255,.28)', 'stroke-width': 0.2 }, g);
   return g;
 }
 
