@@ -203,6 +203,20 @@ export const FINISHES = [
   { id: 'metal', name: 'Métal', need: { lvl: 5 } },
 ];
 
+// Formes de pion : la tienne seulement, quand tu joues seul, contre les bots ou en ligne.
+export const SHAPES = [
+  { id: 'rond', name: 'Rond' },
+  { id: 'carre', name: 'Carré' },
+  { id: 'hexa', name: 'Hexagone', need: { lvl: 2 } },
+  { id: 'losange', name: 'Losange', need: { lvl: 3 } },
+  { id: 'goutte', name: 'Goutte', need: { stars: 6 } },
+  { id: 'coeur', name: 'Cœur', need: { streak: 3 } },
+  { id: 'fleur', name: 'Fleur', need: { lvl: 5 } },
+  { id: 'etoile', name: 'Étoile', need: { stars: 15 } },
+  { id: 'couronne', name: 'Couronne', need: { lvl: 9 } },
+  { id: 'soleil', name: 'Soleil', need: { stars: 33 } },
+];
+
 export function needText(need) {
   if (!need) return '';
   if (need.lvl) return `Niveau ${need.lvl}`;
@@ -216,13 +230,13 @@ export function isUnlocked(item) {
   if (n.stars) return totalStars() >= n.stars;
   return bestStreak() >= n.streak;
 }
-const CATALOG = [['Thème', WOODS], ['Murs', WALL_WOODS], ['Pion', PAWN_COLORS], ['Finition', FINISHES]];
+const CATALOG = [['Thème', WOODS], ['Murs', WALL_WOODS], ['Pion', PAWN_COLORS], ['Finition', FINISHES], ['Forme', SHAPES]];
 // Liste lisible de ce qui est débloqué, pour annoncer les nouveautés.
 export function unlockedList() {
   return CATALOG.flatMap(([kind, list]) => list.filter(isUnlocked).map((it) => `${kind} ${it.name}`));
 }
 
-const DEFAULT_LOOK = { board: 'erable', walls: 'noyer', color: null, finish: 'laque' };
+const DEFAULT_LOOK = { board: 'erable', walls: 'noyer', color: null, finish: 'laque', shape: 'rond' };
 export function look() {
   const l = { ...DEFAULT_LOOK, ...get('look', {}) };
   // Un style qui ne serait plus débloqué revient au style de base.
@@ -230,6 +244,7 @@ export function look() {
   if (!ok(WOODS, l.board)) l.board = 'erable';
   if (!ok(WALL_WOODS, l.walls)) l.walls = 'noyer';
   if (!ok(FINISHES, l.finish)) l.finish = 'laque';
+  if (!ok(SHAPES, l.shape)) l.shape = 'rond';
   if (l.color && !PAWN_COLORS.some((c) => c.color === l.color && isUnlocked(c))) l.color = null;
   return l;
 }

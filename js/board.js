@@ -150,25 +150,59 @@ function drawWall(parent, w, color, cls = '') {
   return g;
 }
 
+// Contour d'un pion de rayon R selon sa forme (centré sur 0,0, pointe en haut).
+const f2 = (n) => n.toFixed(2);
+function polar(R, n, rf, rot = -Math.PI / 2) {
+  const pts = [];
+  for (let i = 0; i < n; i++) { const a = rot + (i / n) * Math.PI * 2, r = R * rf(i, a); pts.push(`${f2(r * Math.cos(a))} ${f2(r * Math.sin(a))}`); }
+  return 'M' + pts.join('L') + 'Z';
+}
+export function shapePath(shape, R) {
+  switch (shape) {
+    case 'carre': { const h = R * 0.86, k = R * 0.32;
+      return `M${f2(-h + k)} ${f2(-h)}H${f2(h - k)}Q${f2(h)} ${f2(-h)} ${f2(h)} ${f2(-h + k)}V${f2(h - k)}Q${f2(h)} ${f2(h)} ${f2(h - k)} ${f2(h)}H${f2(-h + k)}Q${f2(-h)} ${f2(h)} ${f2(-h)} ${f2(h - k)}V${f2(-h + k)}Q${f2(-h)} ${f2(-h)} ${f2(-h + k)} ${f2(-h)}Z`; }
+    case 'hexa': return polar(R * 1.04, 6, () => 1, -Math.PI / 2);
+    case 'losange': return polar(R * 1.14, 4, () => 1);
+    case 'etoile': return polar(R * 1.16, 10, (i) => (i % 2 ? 0.52 : 1));
+    case 'soleil': return polar(R * 1.08, 24, (i) => (i % 2 ? 0.8 : 1));
+    case 'fleur': return polar(R, 72, (i, a) => 0.82 + 0.18 * Math.cos(6 * (a + Math.PI / 2)));
+    case 'couronne': { const s = R * 1.02;
+      return `M${f2(-s)} ${f2(s * 0.75)}L${f2(-s)} ${f2(-s * 0.55)}L${f2(-s * 0.5)} ${f2(-s * 0.05)}L0 ${f2(-s * 0.85)}L${f2(s * 0.5)} ${f2(-s * 0.05)}L${f2(s)} ${f2(-s * 0.55)}L${f2(s)} ${f2(s * 0.75)}Z`; }
+    case 'coeur': { const s = R * 1.12, p = (x, y) => `${f2(x * s)} ${f2(y * s + s * 0.05)}`;
+      return `M${p(0, 0.82)}C${p(-1.05, 0.1)} ${p(-0.95, -0.88)} ${p(-0.48, -0.88)}C${p(-0.2, -0.88)} ${p(0, -0.66)} ${p(0, -0.46)}C${p(0, -0.66)} ${p(0.2, -0.88)} ${p(0.48, -0.88)}C${p(0.95, -0.88)} ${p(1.05, 0.1)} ${p(0, 0.82)}Z`; }
+    case 'goutte': { const s = R * 1.05, p = (x, y) => `${f2(x * s)} ${f2(y * s + s * 0.12)}`;
+      return `M${p(0, -1.05)}C${p(0.35, -0.55)} ${p(0.82, -0.2)} ${p(0.82, 0.25)}A${f2(0.82 * s)} ${f2(0.82 * s)} 0 0 1 ${p(-0.82, 0.25)}C${p(-0.82, -0.2)} ${p(-0.35, -0.55)} ${p(0, -1.05)}Z`; }
+    default: return `M${f2(-R)} 0A${f2(R)} ${f2(R)} 0 1 0 ${f2(R)} 0A${f2(R)} ${f2(R)} 0 1 0 ${f2(-R)} 0Z`;
+  }
+}
+
 // Un pion en bois tourné et laqué, vu de dessus.
 function drawPawn(parent, color) {
   const outer = el('g', { class: 'bk-pawn' }, parent);
   el('circle', { r: 4.85, class: 'bk-win-ring' }, outer);
   const g = el('g', { class: 'bk-pawn-in' }, outer);
   el('circle', { r: 4.85, class: 'bk-turn-ring' }, g);
-  el('ellipse', { cx: 0.5, cy: 0.9, rx: 4.1, ry: 3.9, fill: '#140a03', opacity: 0.45, filter: 'url(#bk-soft)' }, g);
+  el('path', { transform: 'translate(.5 .9)', fill: '#140a03', opacity: 0.45, filter: 'url(#bk-soft)', class: 'bk-pawn-shadow' }, g);
   const body = el('g', { class: 'bk-pawn-body' }, g);
-  el('circle', { r: 4, stroke: shade(color, -0.5), 'stroke-width': 0.25 }, body);
-  el('circle', { r: 2.75, fill: 'none', stroke: shade(color, -0.45), 'stroke-width': 0.3, opacity: 0.55 }, body);
-  el('circle', { r: 2.2 }, body);
+  el('path', { stroke: shade(color, -0.5), 'stroke-width': 0.25, 'stroke-linejoin': 'round' }, body);
+  el('path', { fill: 'none', stroke: shade(color, -0.45), 'stroke-width': 0.3, opacity: 0.55, 'stroke-linejoin': 'round' }, body);
+  el('path', { 'stroke-linejoin': 'round' }, body);
   el('ellipse', { cx: -1.15, cy: -1.35, rx: 1.25, ry: 0.7, fill: '#fff', opacity: 0.42, transform: 'rotate(-32 -1.15 -1.35)', class: 'bk-gloss' }, g);
   return outer;
 }
 
-function setPawnColor(g, color) {
+function setPawnColor(g, color, shape = 'rond') {
+  if (g.dataset.shape !== shape) {
+    g.dataset.shape = shape;
+    const [b, gr, k] = g.querySelectorAll('.bk-pawn-body path');
+    g.querySelector('.bk-pawn-shadow').setAttribute('d', shapePath(shape, 4.05));
+    b.setAttribute('d', shapePath(shape, 4));
+    gr.setAttribute('d', shapePath(shape, 2.75));
+    k.setAttribute('d', shapePath(shape, 2.2));
+  }
   if (g.dataset.color === color + finish) return;
   g.dataset.color = color + finish;
-  const [base, groove, knob] = g.querySelectorAll('.bk-pawn-body circle');
+  const [base, groove, knob] = g.querySelectorAll('.bk-pawn-body path');
   base.setAttribute('fill', lacquer(color));
   base.setAttribute('stroke', shade(color, -0.5));
   groove.setAttribute('stroke', shade(color, -0.45));
@@ -176,10 +210,10 @@ function setPawnColor(g, color) {
 }
 
 // Un pion seul dans un <svg viewBox="-6 -6 12 12"> (écran de victoire).
-export function paintPawn(svg, color) {
+export function paintPawn(svg, color, shape) {
   sharedDefs();
   svg.innerHTML = '';
-  setPawnColor(drawPawn(svg, color), color);
+  setPawnColor(drawPawn(svg, color), color, shape);
 }
 
 export class Board {
@@ -303,7 +337,7 @@ export class Board {
     state.players.forEach((p, i) => {
       const fresh = !this.pawns[i];
       const g = this.pawns[i] ||= drawPawn(this.gPawns, p.color);
-      setPawnColor(g, p.color);
+      setPawnColor(g, p.color, p.shape);
       const prev = g.dataset.at ? g.dataset.at.split(',').map(Number) : null;
       g.dataset.at = `${p.r},${p.c}`;
       if (!fresh && prev && (prev[0] !== p.r || prev[1] !== p.c)) {

@@ -41,12 +41,15 @@ applyLook();
 
 // Donne ta couleur à ton pion ; celui qui l'avait prend la tienne.
 function colorize(state, seat) {
-  const mine = prog.look().color;
-  if (!mine || !state.players[seat] || state.players[seat].color === mine) return state;
+  const { color: mine, shape } = prog.look();
+  if (!state.players[seat]) return state;
   const players = state.players.map((p) => ({ ...p }));
-  const other = players.findIndex((p, i) => i !== seat && p.color === mine);
-  if (other >= 0) players[other].color = players[seat].color;
-  players[seat].color = mine;
+  if (mine && players[seat].color !== mine) {
+    const other = players.findIndex((p, i) => i !== seat && p.color === mine);
+    if (other >= 0) players[other].color = players[seat].color;
+    players[seat].color = mine;
+  }
+  players[seat].shape = shape;
   return { ...state, players };
 }
 // L'état tel qu'on l'affiche : ta couleur quand tu es le seul humain sur ce téléphone.
@@ -436,7 +439,7 @@ function showResult() {
   if (app.online?.role === 'ranked') { showRankedResult(); return; }
   const mine = (app.online || solo) && viewSeat() === s.winner;
   const duel = app.online || solo;
-  paintPawn($('#result-pawn'), w.color);
+  paintPawn($('#result-pawn'), w.color, w.shape);
   $('#result-title').textContent = duel ? (mine ? 'Victoire' : 'Défaite') : `${w.name} gagne`;
   $('#result-sub').textContent = duel && !mine
     ? `${w.name} est arrivé en premier, en ${Math.ceil(s.ply / s.players.length)} tours`
@@ -644,6 +647,9 @@ function renderAtelier() {
     `<span class="sw-pawn" data-finish="${l.finish}" style="--pc:${c.color}"></span>`)).join('');
   $('#sw-finish').innerHTML = prog.FINISHES.map((f) => swatch('finish', f, f.id === l.finish,
     `<span class="sw-pawn" data-finish="${f.id}" style="--pc:${myColor}"></span>`)).join('');
+  $('#sw-shape').innerHTML = prog.SHAPES.map((sh) => swatch('shape', sh, sh.id === l.shape,
+    `<svg class="sw-shape" viewBox="-5.2 -5.2 10.4 10.4" data-shape="${sh.id}" aria-hidden="true"></svg>`)).join('');
+  $$('#sw-shape .sw-shape').forEach((svg) => paintPawn(svg, myColor, svg.dataset.shape));
   $$('#atelier .sw').forEach((b) => b.addEventListener('click', () => {
     const { group, id } = b.dataset;
     if (group === 'color') prog.setLook({ color: prog.PAWN_COLORS.find((c) => c.id === id).color });
@@ -859,7 +865,7 @@ function showRankedResult() {
   const { game } = app.online, row = game.row, s = app.state;
   const seat = game.seat, won = s.winner === seat;
   const before = row.elo_before[seat], delta = row.elo_delta ? row.elo_delta[seat] : 0;
-  paintPawn($('#result-pawn'), view(s).players[s.winner].color);
+  { const w = view(s).players[s.winner]; paintPawn($('#result-pawn'), w.color, w.shape); }
   $('#result-title').textContent = won ? 'Victoire' : 'Défaite';
   const how = { goal: won ? 'Arrivé en premier' : `${s.players[s.winner].name} est arrivé en premier`,
     time: won ? 'Ton adversaire n’a plus de temps' : 'Ta pendule est tombée',
