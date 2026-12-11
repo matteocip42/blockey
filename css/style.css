@@ -333,3 +333,37 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- Classé ---------- */
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--bg); border-radius: 12px; }
+.segmented button {
+  min-height: 40px; border: 0; border-radius: 9px; background: none; color: var(--text-2);
+  font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; transition: background-color .16s var(--ease), color .16s var(--ease);
+}
+.segmented button[aria-pressed="true"] { background: var(--raised-2); color: var(--text); }
+#ranked-main { display: flex; flex-direction: column; gap: 12px; }
+#ranked-main[hidden] { display: none; }
+.profile { gap: 16px; }
+.profile-head { display: flex; align-items: center; gap: 16px; }
+.profile-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.profile-who strong { font-size: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.profile-who .muted { font-size: 14px; }
+.elo { display: flex; flex-direction: column; align-items: flex-end; line-height: 1; }
+.elo span { font-size: 36px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.elo small { font-size: 13px; color: var(--muted); margin-top: 4px; }
+#find-sub.is-live { color: var(--text-2); }
+.leaderboard { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.leaderboard li { display: flex; align-items: center; gap: 12px; padding: 12px 16px; font-variant-numeric: tabular-nums; }
+.leaderboard li + li { border-top: 1px solid var(--line); }
+.leaderboard li.is-me { background: var(--raised); }
+.leaderboard .rank { width: 24px; color: var(--muted); font-size: 14px; }
+.leaderboard .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaderboard .pts { font-weight: 500; }
+.leaderboard .empty { color: var(--muted); justify-content: center; }
+.chip-clock { margin-left: auto; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); flex: none; }
+.chip-clock + .chip-walls { margin-left: 12px; }
+.chip.is-turn .chip-clock { color: var(--text); }
+.chip-clock.is-low { color: var(--danger); }
+.elo-change { display: inline-block; margin-top: 8px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.elo-change.up { color: #7cc47f; }
+.elo-change.down { color: var(--danger); }

@@ -2,6 +2,7 @@ import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } fro
 import { Board, paintPawn } from './board.js';
 import { Host, Guest } from './net.js';
 import { BOTS, botByElo } from './bot.js';
+import * as ranked from './ranked.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -38,6 +39,7 @@ window.addEventListener('popstate', (e) => {
     return;
   }
   if (target !== 'game' && target !== 'online') leaveOnline();
+  if (target !== 'ranked' && rk.cancel) stopSearch();
   show(target === 'game' && !app.state ? 'home' : target, false);
 });
 history.replaceState({ screen: 'home' }, '', location.href);
@@ -51,6 +53,7 @@ $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
     store.set('localBots', app.localBots);
   }
   if (to === 'local' || to === 'bot') { renderLocalSetup(); show('local'); return; }
+  if (to === 'ranked') { openRanked(); return; }
   if (to === 'online') resetOnline();
   show(to);
 }));
@@ -247,6 +250,19 @@ function startGame(state) {
 
 function play(action) {
   if (!canAct()) return;
+  if (app.online?.role === 'ranked') {
+    try { apply(app.state, action); } catch (err) { toast(err.message); return; }
+    app.waiting = true;
+    setTool(null, true);
+    render();
+    app.online.game.play(action).catch((err) => {
+      app.waiting = false;
+      toast(err.message);
+      app.online?.game.refresh();
+      render();
+    });
+    return;
+  }
   if (app.online?.role === 'guest') {
     // L'invité envoie son coup à l'hôte, qui le valide et renvoie l'état.
     try { apply(app.state, action); } catch (err) { toast(err.message); return; }
@@ -296,6 +312,7 @@ function renderPlayers() {
         <span class="chip-name">${esc(p.name)}${you}</span>
         <span class="chip-meta"><span>${p.walls} mur${p.walls > 1 ? 's' : ''}</span><span>${dist[i]} case${dist[i] > 1 ? 's' : ''}</span></span>
       </span>
+      ${app.online?.role === 'ranked' ? `<span class="chip-clock" data-seat="${i}">${fmtClock(app.online.game.clocks()[i])}</span>` : ''}
       <span class="chip-walls" aria-hidden="true">${left}</span>
     </div>`;
   };
@@ -356,6 +373,7 @@ function showResult() {
   if (!s || s.winner === null || $('#result').open) return;
   const w = s.players[s.winner];
   const solo = !app.online && humans().length === 1 && app.bots.some(Boolean);
+  if (app.online?.role === 'ranked') { showRankedResult(); return; }
   const mine = (app.online || solo) && viewSeat() === s.winner;
   paintPawn($('#result-pawn'), w.color);
   $('#result-title').textContent = app.online || solo ? (mine ? 'Victoire' : 'Défaite') : `${w.name} gagne`;
@@ -368,6 +386,7 @@ function showResult() {
 $('#rematch').addEventListener('click', () => {
   $('#result').close();
   if (!app.online) { startGame(newGame({ mode: app.state.mode, names: app.state.players.map((p) => p.name) })); return; }
+  if (app.online.role === 'ranked') { leaveOnline(); app.state = null; openRanked(true); return; }
   if (app.online.role === 'host') hostStart();
   else { app.online.net.send({ t: 'rematch' }); toast('Revanche proposée à l’hôte'); }
 });
@@ -375,11 +394,22 @@ $('#result-menu').addEventListener('click', () => { $('#result').close(); goHome
 
 function askQuit() {
   if (!app.state || app.state.winner !== null) { goHome(); return; }
-  $('#quit-sub').textContent = app.online ? 'Tu quittes la partie en ligne : les autres joueurs seront prévenus' : 'La partie en cours sera perdue';
+  const isRanked = app.online?.role === 'ranked';
+  $('#quit-title').textContent = isRanked ? 'Abandonner la partie ?' : 'Quitter la partie ?';
+  $('#quit-yes').textContent = isRanked ? 'Abandonner' : 'Quitter';
+  $('#quit-sub').textContent = isRanked ? 'La partie compte comme une défaite et tu perds des points Elo'
+    : app.online ? 'Tu quittes la partie en ligne : les autres joueurs seront prévenus' : 'La partie en cours sera perdue';
   $('#confirm-quit').showModal();
 }
 $('#game-quit').addEventListener('click', askQuit);
-$('#quit-yes').addEventListener('click', () => { $('#confirm-quit').close(); goHome(); });
+$('#quit-yes').addEventListener('click', async () => {
+  $('#confirm-quit').close();
+  if (app.online?.role === 'ranked' && app.state?.winner === null) {
+    try { await app.online.game.resign(); } catch (err) { toast(err.message); }
+    return; // l'écran de fin s'affiche avec la mise à jour
+  }
+  goHome();
+});
 
 function goHome() {
   botJob++;
@@ -413,6 +443,162 @@ function leaveOnline() {
   if (!app.online) return;
   app.online.net.close();
   app.online = null;
+}
+
+// ---------- Classé ----------
+const rk = { user: null, mode: 'in', cancel: null, started: 0, timer: null, tick: null };
+
+function fmtClock(ms) {
+  const t = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
+function rankedError(msg) {
+  const e = $('#ranked-error');
+  e.textContent = msg || '';
+  e.hidden = !msg;
+}
+
+async function openRanked(autoSearch = false) {
+  if ($('#ranked').hidden) show('ranked');
+  rankedError('');
+  $('#ranked-off').hidden = ranked.rankedReady();
+  if (!ranked.rankedReady()) { $('#auth-form').hidden = true; $('#ranked-main').hidden = true; return; }
+  try {
+    rk.user = await ranked.me();
+  } catch (err) { rankedError(err.message); }
+  renderRanked();
+  if (!rk.user) return;
+  // Une partie en cours (page rechargée, téléphone verrouillé…) : on la reprend.
+  try {
+    const gid = await ranked.currentGame();
+    if (gid) { enterRankedGame(gid); return; }
+  } catch { /* on reste sur l'écran */ }
+  if (autoSearch) startSearch();
+}
+
+function renderRanked() {
+  const u = rk.user;
+  $('#auth-form').hidden = !!u;
+  $('#ranked-main').hidden = !u;
+  if (!u) {
+    $$('[data-auth]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.auth === rk.mode));
+    $('#auth-submit').textContent = rk.mode === 'in' ? 'Se connecter' : 'Créer mon compte';
+    $('#auth-pass').autocomplete = rk.mode === 'in' ? 'current-password' : 'new-password';
+    $('#auth-note').hidden = rk.mode === 'in';
+    return;
+  }
+  $('#me-name').textContent = u.username;
+  $('#me-elo').textContent = u.elo;
+  $('#me-stats').textContent = u.games
+    ? `${u.games} partie${u.games > 1 ? 's' : ''} · ${u.wins} victoire${u.wins > 1 ? 's' : ''}`
+    : 'Aucune partie classée';
+  renderSearch();
+  ranked.leaderboard().then((rows) => {
+    $('#leaderboard').innerHTML = rows.length ? rows.map((r, i) => `
+      <li class="${r.id === u.id ? 'is-me' : ''}"><span class="rank">${i + 1}</span><span class="who">${esc(r.username)}</span><span class="pts">${r.elo}</span></li>`).join('')
+      : '<li class="empty">Personne n’a encore joué. Sois le premier</li>';
+  }).catch(() => { $('#leaderboard').innerHTML = ''; });
+}
+
+function renderSearch() {
+  const on = !!rk.cancel;
+  $('#find-btn').textContent = on ? 'Annuler la recherche' : 'Trouver un adversaire';
+  $('#find-btn').classList.toggle('btn-primary', !on);
+  $('#find-btn').classList.toggle('btn-secondary', on);
+  $('#find-sub').textContent = on
+    ? `Recherche d’un adversaire… ${Math.floor((Date.now() - rk.started) / 1000)} s`
+    : 'Face à face · 5 min par joueur, +3 s par coup';
+  $('#find-sub').classList.toggle('is-live', on);
+}
+
+function startSearch() {
+  if (rk.cancel) return;
+  rankedError('');
+  rk.started = Date.now();
+  rk.cancel = ranked.search((gid) => { stopSearch(false); enterRankedGame(gid); },
+    (err) => { stopSearch(); rankedError(err.message); });
+  rk.timer = setInterval(renderSearch, 1000);
+  renderSearch();
+}
+
+function stopSearch(leave = true) {
+  clearInterval(rk.timer);
+  if (rk.cancel && leave) rk.cancel();
+  rk.cancel = null;
+  renderSearch();
+}
+
+$('#find-btn').addEventListener('click', () => (rk.cancel ? stopSearch() : startSearch()));
+$$('[data-auth]').forEach((b) => b.addEventListener('click', () => { rk.mode = b.dataset.auth; rankedError(''); renderRanked(); }));
+$('#auth-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#auth-name').value.trim(), pass = $('#auth-pass').value;
+  rankedError('');
+  $('#auth-submit').disabled = true;
+  try {
+    rk.user = rk.mode === 'in' ? await ranked.signIn(name, pass) : await ranked.signUp(name, pass);
+    $('#auth-pass').value = '';
+    if (rk.mode === 'up') toast(`Bienvenue ${rk.user.username}`);
+    renderRanked();
+  } catch (err) { rankedError(err.message); }
+  $('#auth-submit').disabled = false;
+});
+$('#sign-out').addEventListener('click', async () => {
+  stopSearch();
+  await ranked.signOut();
+  rk.user = null;
+  rk.mode = 'in';
+  renderRanked();
+});
+
+async function enterRankedGame(gid) {
+  const game = new ranked.RankedGame(gid, (row) => {
+    if (!app.online || app.online.game !== game) return;
+    app.online.seat = game.seat;
+    app.waiting = false;
+    const first = !app.state;
+    app.state = row.state;
+    if (first) startGame(row.state); else render();
+  });
+  app.online = { role: 'ranked', seat: null, game, net: { close: () => { clearInterval(rk.tick); game.close(); } } };
+  try {
+    await game.open();
+  } catch (err) {
+    leaveOnline();
+    rankedError(err.message);
+    return;
+  }
+  // Les pendules tournent à l'écran ; si celle de l'adversaire tombe, on réclame la victoire.
+  let claimed = 0;
+  clearInterval(rk.tick);
+  rk.tick = setInterval(() => {
+    if (!app.online || app.online.game !== game || !game.row) return;
+    const c = game.clocks();
+    $$('.chip-clock').forEach((el) => {
+      const ms = c[+el.dataset.seat];
+      el.textContent = fmtClock(ms);
+      el.classList.toggle('is-low', ms < 20000);
+    });
+    if (game.row.status === 'playing' && c[game.row.state.turn] < -800 && Date.now() - claimed > 2500) {
+      claimed = Date.now();
+      game.claimTimeout().catch(() => {});
+    }
+  }, 250);
+}
+
+function showRankedResult() {
+  const { game } = app.online, row = game.row, s = app.state;
+  const seat = game.seat, won = s.winner === seat;
+  const before = row.elo_before[seat], delta = row.elo_delta ? row.elo_delta[seat] : 0;
+  paintPawn($('#result-pawn'), s.players[s.winner].color);
+  $('#result-title').textContent = won ? 'Victoire' : 'Défaite';
+  const how = { goal: won ? 'Arrivé en premier' : `${s.players[s.winner].name} est arrivé en premier`,
+    time: won ? 'Ton adversaire n’a plus de temps' : 'Ta pendule est tombée',
+    resign: won ? 'Ton adversaire a abandonné' : 'Tu as abandonné' }[row.reason] || '';
+  $('#result-sub').innerHTML = `${esc(how)}<br><span class="elo-change ${delta >= 0 ? 'up' : 'down'}">${before} → ${before + delta} Elo (${delta >= 0 ? '+' : ''}${delta})</span>`;
+  $('#rematch').textContent = 'Nouvelle partie classée';
+  $('#result').showModal();
 }
 
 function enterLobby(role) {

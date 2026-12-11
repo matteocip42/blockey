@@ -40,6 +40,7 @@
             <button class="btn btn-primary" data-go="local">Jouer sur ce téléphone</button>
             <button class="btn btn-secondary" data-go="online">Jouer en ligne</button>
             <button class="btn btn-secondary" data-go="bot">Jouer contre un bot</button>
+            <button class="btn btn-secondary" data-go="ranked">Partie classée</button>
           </div>
           <button class="btn btn-ghost home-rules" data-open="rules">Règles du jeu</button>
         </div>
@@ -113,6 +114,53 @@
       </div>
     </section>
 
+    <!-- CLASSÉ -->
+    <section class="screen" id="ranked" data-screen hidden>
+      <header class="topbar">
+        <button class="icon-btn" data-back aria-label="Retour"><svg class="ico"><use href="#i-back"/></svg></button>
+        <h2>Partie classée</h2>
+        <span class="topbar-spacer"></span>
+      </header>
+      <div class="page">
+        <p class="muted" id="ranked-off" hidden>Le mode classé n’est pas encore ouvert</p>
+
+        <form class="card" id="auth-form" hidden>
+          <div class="segmented" role="group" aria-label="Compte">
+            <button type="button" data-auth="in" aria-pressed="true">Connexion</button>
+            <button type="button" data-auth="up" aria-pressed="false">Créer un compte</button>
+          </div>
+          <div class="field">
+            <label for="auth-name">Pseudo</label>
+            <input id="auth-name" maxlength="16" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="3 à 16 lettres ou chiffres">
+          </div>
+          <div class="field">
+            <label for="auth-pass">Mot de passe</label>
+            <input id="auth-pass" type="password" autocomplete="current-password" placeholder="6 caractères minimum">
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" id="auth-submit">Se connecter</button>
+          <p class="hint" id="auth-note" hidden>Aucun e-mail demandé. Note bien ton mot de passe : il ne peut pas être récupéré</p>
+        </form>
+
+        <div id="ranked-main" hidden>
+          <div class="card profile">
+            <div class="profile-head">
+              <div class="profile-who">
+                <strong id="me-name"></strong>
+                <span class="muted" id="me-stats"></span>
+              </div>
+              <div class="elo"><span id="me-elo">1200</span><small>Elo</small></div>
+            </div>
+            <button class="btn btn-primary btn-block" id="find-btn">Trouver un adversaire</button>
+            <p class="hint center" id="find-sub">Face à face · 5 min par joueur, +3 s par coup</p>
+          </div>
+          <h3 class="label">Classement</h3>
+          <ol class="leaderboard" id="leaderboard"></ol>
+          <button class="btn btn-ghost btn-block" id="sign-out">Se déconnecter</button>
+        </div>
+        <p class="error" id="ranked-error" role="alert" hidden></p>
+      </div>
+    </section>
+
     <!-- PARTIE -->
     <section class="screen game" id="game" data-screen hidden>
       <header class="topbar">
@@ -172,7 +220,7 @@
 
   <!-- QUITTER -->
   <dialog class="sheet" id="confirm-quit">
-    <h2>Quitter la partie ?</h2>
+    <h2 id="quit-title">Quitter la partie ?</h2>
     <p class="muted" id="quit-sub">La partie en cours sera perdue</p>
     <div class="stack">
       <button class="btn btn-danger btn-block" id="quit-yes">Quitter</button>
