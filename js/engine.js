@@ -56,16 +56,37 @@ function setup(mode, size) {
   }
 }
 
-export function newGame({ mode = 'classic', size = 9, names = [] } = {}) {
+// walls : nombre de murs par joueur, 'inf' pour illimité (par défaut, celui du mode).
+// clock : { base (secondes), inc (secondes ajoutées après chaque coup) } ou null.
+export const INFINITE_WALLS = 99;
+export function newGame({ mode = 'classic', size = 9, names = [], walls, clock = null } = {}) {
   const def = MODES[mode] || MODES.classic;
+  const infinite = walls === 'inf';
+  const count = infinite ? INFINITE_WALLS : Number.isFinite(walls) ? walls : def.walls;
   const players = setup(def.id, size).map((p, i) => ({
     ...p,
     start: { r: p.r, c: p.c },
     name: names[i] || `Joueur ${i + 1}`,
     color: COLORS[i],
-    walls: def.walls,
+    walls: count,
   }));
-  return { mode: def.id, size, players, walls: [], turn: 0, winner: null, ply: 0, last: null };
+  return {
+    mode: def.id, size, players, walls: [], turn: 0, winner: null, ply: 0, last: null,
+    rules: { walls: count, infinite },
+    clock: clock ? { base: clock.base, inc: clock.inc, left: players.map(() => clock.base * 1000) } : null,
+  };
+}
+
+// La pendule d'un joueur est tombée : à deux, l'autre gagne ; à quatre, le plus proche de son but.
+export function timeOut(state, seat) {
+  const s = structuredClone(state);
+  const others = s.players.map((_, i) => i).filter((i) => i !== seat);
+  const d = distances(s);
+  s.winner = others.reduce((best, i) => (d[i] >= 0 && (best < 0 || d[i] < d[best]) ? i : best), -1);
+  if (s.winner < 0) s.winner = others[0];
+  s.reason = 'time';
+  s.flagged = seat;
+  return s;
 }
 
 export const key = (o, r, c) => `${o}${r},${c}`;

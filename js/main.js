@@ -1,5 +1,6 @@
 import { MODES, COLORS, newGame, apply, legalMoves, wallProblem, distances } from './engine.js';
 import { Board, paintPawn, setSkin, GOLD } from './board.js';
+import { timeOut } from './engine.js';
 import { Host, Guest } from './net.js';
 import { BOTS, botByElo } from './bot.js';
 import * as ranked from './ranked.js';
@@ -162,8 +163,88 @@ let homeDemo, homeBoard;
   homeBoard.render(colorize(demo, 0));
 }
 
+// ---------- Options de partie : murs et pendule ----------
+const WALL_OPTS = [
+  { id: 'std', label: 'Normal' }, { id: 5, label: '5' }, { id: 15, label: '15' }, { id: 20, label: '20' }, { id: 'inf', label: '∞', sub: 'illimités' },
+];
+const CLOCKS = [
+  { id: 'none', label: 'Sans', sub: 'temps libre' },
+  { id: '1+0', base: 60, inc: 0, label: '1 min', sub: 'bullet' },
+  { id: '3+0', base: 180, inc: 0, label: '3 min', sub: 'blitz' },
+  { id: '5+0', base: 300, inc: 0, label: '5 min', sub: 'blitz' },
+  { id: '1+1', base: 60, inc: 1, label: '1 + 1', sub: 'bullet' },
+  { id: '3+2', base: 180, inc: 2, label: '3 + 2', sub: 'blitz' },
+  { id: '5+3', base: 300, inc: 3, label: '5 + 3', sub: 'blitz' },
+  { id: '10+5', base: 600, inc: 5, label: '10 + 5', sub: 'rapide' },
+];
+app.opts = { walls: 'std', clock: 'none', ...store.get('gameOpts', {}) };
+// Paramètres à passer à newGame pour ces options.
+function rulesFrom(opts) {
+  const c = CLOCKS.find((x) => x.id === opts.clock);
+  return { walls: opts.walls === 'std' ? undefined : opts.walls, clock: c?.base ? { base: c.base, inc: c.inc } : null };
+}
+// Mêmes règles qu'une partie existante (pour la revanche).
+function rulesOf(s) {
+  return { walls: s.rules?.infinite ? 'inf' : s.rules?.walls, clock: s.clock ? { base: s.clock.base, inc: s.clock.inc } : null };
+}
+function renderOpts(pre, mode, opts, onPick) {
+  const std = MODES[mode].walls;
+  const btn = (group, o, sel) => `<button role="radio" aria-checked="${sel}" data-group="${group}" data-id="${o.id}" ${onPick ? '' : 'disabled'}>
+    ${esc(o.id === 'std' ? String(std) : o.label)}${o.id === 'std' ? '<small>normal</small>' : o.sub ? `<small>${esc(o.sub)}</small>` : '<small>murs</small>'}</button>`;
+  $(`#${pre}-walls`).innerHTML = WALL_OPTS.map((o) => btn('walls', o, String(o.id) === String(opts.walls))).join('');
+  $(`#${pre}-clock`).innerHTML = CLOCKS.map((o) => btn('clock', o, o.id === opts.clock)).join('');
+  const c = CLOCKS.find((x) => x.id === opts.clock);
+  $(`#${pre}-clock-hint`).textContent = !c?.base ? 'Pas de pendule : chacun prend son temps'
+    : `${c.base / 60} min chacun${c.inc ? `, et ${c.inc} s ajoutée${c.inc > 1 ? 's' : ''} après chaque coup` : ''}. Si ta pendule tombe à zéro, tu perds`;
+  if (!onPick) return;
+  $$(`#${pre}-walls button, #${pre}-clock button`).forEach((b) => b.addEventListener('click', () => {
+    const v = b.dataset.id;
+    onPick({ ...opts, [b.dataset.group]: b.dataset.group === 'walls' && /^\d+$/.test(v) ? Number(v) : v });
+  }));
+}
+function pickOpts(next) { app.opts = next; store.set('gameOpts', next); }
+
+// ---------- Pendule (parties sur ce téléphone, contre les bots, et chez l'hôte entre amis) ----------
+const isGuest = () => app.online?.role === 'guest';
+// Temps restant d'un joueur à cet instant, en millisecondes.
+function clockLeft(s, i) {
+  const left = s.clock.left[i];
+  return s.winner === null && s.turn === i ? left - (performance.now() - app.turnStart) : left;
+}
+// Quand un coup vient d'être joué, on le décompte de la pendule de son auteur et on ajoute l'incrément.
+function settleClock() {
+  const s = app.state;
+  if (!s?.clock || s.ply === app.clockPly) return;
+  const now = performance.now();
+  if (!isGuest() && app.clockPly !== null && s.last) {
+    const by = s.last.by;
+    s.clock.left[by] = Math.max(0, s.clock.left[by] - (now - app.turnStart)) + (s.winner === null ? s.clock.inc * 1000 : 0);
+  }
+  app.clockPly = s.ply;
+  app.turnStart = now;
+}
+setInterval(() => {
+  const s = app.state;
+  if (!s?.clock || app.online?.role === 'ranked' || $('#game').hidden) return;
+  $$('.chip-clock').forEach((el) => {
+    const i = +el.dataset.seat, ms = clockLeft(s, i);
+    el.textContent = fmtClock(ms);
+    el.classList.toggle('is-low', ms < 10000 && s.winner === null);
+    el.classList.toggle('is-running', s.winner === null && s.turn === i);
+  });
+  if (s.winner === null && !isGuest() && clockLeft(s, s.turn) <= 0) {
+    s.clock.left[s.turn] = 0;
+    botJob++;
+    app.state = timeOut(s, s.turn);
+    if (app.online?.role === 'host') app.online.net.broadcast({ t: 'state', state: app.state });
+    setTool(null, true);
+    render();
+  }
+}, 200);
+
 // ---------- Partie locale ----------
 function renderLocalSetup() {
+  renderOpts('local', app.localMode, app.opts, (o) => { pickOpts(o); renderLocalSetup(); });
   renderModes($('#local-modes'), app.localMode, (id) => { app.localMode = id; store.set('localMode', id); renderLocalSetup(); });
   const n = MODES[app.localMode].players;
   const names = store.get('localNames', []);
@@ -204,7 +285,7 @@ $('#local-start').addEventListener('click', () => {
   store.set('localNames', saved);
   app.online = null;
   app.bots = bots;
-  startGame(newGame({ mode: app.localMode, names: names.map((v, i) => (bots[i] ? botName(bots[i]) : v || `Joueur ${i + 1}`)) }));
+  startGame(newGame({ mode: app.localMode, names: names.map((v, i) => (bots[i] ? botName(bots[i]) : v || `Joueur ${i + 1}`)), ...rulesFrom(app.opts) }));
 });
 
 // ---------- Bots ----------
@@ -276,6 +357,8 @@ function startGame(state, context = null) {
   app.actions = 0;
   app.resultShown = false;
   app.lastPly = state.ply;
+  app.clockPly = state.ply;
+  app.turnStart = performance.now();
   app.prevPos = state.players.map((p) => [p.r, p.c]);
   app.state = state;
   app.history = [];
@@ -319,6 +402,7 @@ function play(action) {
     app.history.push(app.state);
     app.state = next;
     if (!app.online) app.actions++;
+    settleClock();
   } catch (err) { fx.bad(); toast(err.message); return; }
   setTool(null, true);
   if (app.online?.role === 'host') app.online.net.broadcast({ t: 'state', state: app.state });
@@ -341,6 +425,7 @@ function playSounds(s) {
 function render() {
   const s = app.state;
   if (!s) return;
+  settleClock();
   playSounds(s);
   app.prevPos = s.players.map((p) => [p.r, p.c]);
   const interactive = canAct();
@@ -361,16 +446,18 @@ function renderPlayers() {
   const dist = distances(s);
   const bottomSeat = viewSeat();
   const chip = (p, i) => {
-    const left = Array.from({ length: MODES[s.mode].walls }, (_, k) => `<i class="${k < p.walls ? '' : 'used'}"></i>`).join('');
+    const total = s.rules?.walls ?? MODES[s.mode].walls;
+    const left = s.rules?.infinite || total > 12 ? '' : Array.from({ length: total }, (_, k) => `<i class="${k < p.walls ? '' : 'used'}"></i>`).join('');
     const isTurn = s.winner === null ? s.turn === i : s.winner === i;
     const you = (app.online && i === app.online.seat) || (!app.online && humans().length === 1 && i === bottomSeat && app.bots.some(Boolean)) ? ' (toi)' : '';
     return `<div class="chip ${isTurn ? 'is-turn' : 'is-idle'}" style="--pc:${p.color}">
       <span class="swatch"></span>
       <span class="chip-text">
         <span class="chip-name">${esc(p.name)}${you}</span>
-        <span class="chip-meta"><span>${p.walls} mur${p.walls > 1 ? 's' : ''}</span><span>${dist[i]} case${dist[i] > 1 ? 's' : ''}</span></span>
+        <span class="chip-meta"><span>${wallsText(s, p)}</span><span>${dist[i]} case${dist[i] > 1 ? 's' : ''}</span></span>
       </span>
-      ${app.online?.role === 'ranked' ? `<span class="chip-clock" data-seat="${i}">${fmtClock(app.online.game.clocks()[i])}</span>` : ''}
+      ${app.online?.role === 'ranked' ? `<span class="chip-clock" data-seat="${i}">${fmtClock(app.online.game.clocks()[i])}</span>`
+        : s.clock ? `<span class="chip-clock" data-seat="${i}">${fmtClock(clockLeft(app.state, i))}</span>` : ''}
       <span class="chip-walls" aria-hidden="true">${left}</span>
     </div>`;
   };
@@ -379,6 +466,8 @@ function renderPlayers() {
   $('#players-top').classList.toggle('compact', others.length > 1);
   $('#players-bottom').innerHTML = chip(s.players[bottomSeat], bottomSeat);
 }
+
+const wallsText = (s, p) => (s.rules?.infinite ? '∞ murs' : `${p.walls} mur${p.walls > 1 ? 's' : ''}`);
 
 function renderStatus(ghost) {
   const s = app.state, el = $('#status');
@@ -393,7 +482,7 @@ function renderStatus(ghost) {
   if (board.tool) {
     if (ghost?.problem) { el.classList.add('is-bad'); el.textContent = ghost.problem; return; }
     if (ghost) { el.textContent = board.lastType === 'mouse' ? 'Clique pour poser le mur' : 'Touche encore pour poser le mur'; return; }
-    el.textContent = `Touche un couloir · ${p.walls} mur${p.walls > 1 ? 's' : ''} restant${p.walls > 1 ? 's' : ''}`;
+    el.textContent = s.rules?.infinite ? 'Touche un couloir · murs illimités' : `Touche un couloir · ${p.walls} mur${p.walls > 1 ? 's' : ''} restant${p.walls > 1 ? 's' : ''}`;
     return;
   }
   el.innerHTML = app.online || humans().length === 1 ? '<strong>À toi de jouer</strong>' : `Au tour de <strong>${esc(p.name)}</strong>`;
@@ -441,9 +530,11 @@ function showResult() {
   const duel = app.online || solo;
   paintPawn($('#result-pawn'), w.color, w.shape);
   $('#result-title').textContent = duel ? (mine ? 'Victoire' : 'Défaite') : `${w.name} gagne`;
-  $('#result-sub').textContent = duel && !mine
-    ? `${w.name} est arrivé en premier, en ${Math.ceil(s.ply / s.players.length)} tours`
-    : `Arrivée en ${Math.ceil(s.ply / s.players.length)} tours`;
+  $('#result-sub').textContent = s.reason === 'time'
+    ? (duel ? (mine ? 'Ton adversaire n’a plus de temps' : 'Ta pendule est tombée') : `${s.players[s.flagged].name} n’a plus de temps`)
+    : duel && !mine
+      ? `${w.name} est arrivé en premier, en ${Math.ceil(s.ply / s.players.length)} tours`
+      : `Arrivée en ${Math.ceil(s.ply / s.players.length)} tours`;
   $('#rematch').textContent = app.online?.role === 'guest' ? 'Proposer une revanche' : 'Rejouer';
   (!duel || mine ? fx.win : fx.lose)();
 
@@ -522,7 +613,7 @@ $('#rematch').addEventListener('click', () => {
     return;
   }
   if (!app.online && app.context?.type === 'daily') { startDaily(); return; }
-  if (!app.online) { startGame(newGame({ mode: app.state.mode, names: app.state.players.map((p) => p.name) })); return; }
+  if (!app.online) { startGame(newGame({ mode: app.state.mode, names: app.state.players.map((p) => p.name), ...rulesOf(app.state) })); return; }
   if (app.online.role === 'ranked') { leaveOnline(); app.state = null; openRanked(true); return; }
   if (app.online.role === 'host') hostStart();
   else { app.online.net.send({ t: 'rematch' }); toast('Revanche proposée à l’hôte'); }
@@ -913,11 +1004,12 @@ $('#host-create').addEventListener('click', async () => {
         app.onlineMode = id;
         host.setCapacity(MODES[id].players);
       });
+      renderOpts('online', app.onlineMode, app.opts, (o) => { pickOpts(o); renderLobby(); });
       renderSeats(host.names, 0);
       const btn = $('#host-start');
       btn.disabled = !host.full;
       btn.textContent = host.full ? 'Lancer la partie' : 'En attente des joueurs…';
-      host.broadcast((seat) => ({ t: 'lobby', mode: app.onlineMode, names: host.names, seat }));
+      host.broadcast((seat) => ({ t: 'lobby', mode: app.onlineMode, opts: app.opts, names: host.names, seat }));
     };
     host.on('lobby', () => { if (!app.state || app.state.winner !== null) renderLobby(); });
     host.on('action', (seat, action) => {
@@ -925,6 +1017,7 @@ $('#host-create').addEventListener('click', async () => {
       try {
         app.history.push(app.state);
         app.state = apply(app.state, action, seat);
+        settleClock();
       } catch (err) {
         app.history.pop();
         host.send(seat, { t: 'state', state: app.state, error: err.message });
@@ -951,7 +1044,7 @@ function hostStart() {
   const host = app.online?.net;
   if (!host || !host.full) { toast('Il manque des joueurs'); show('online'); return; }
   host.locked = true;
-  startGame(newGame({ mode: app.onlineMode, names: host.names }));
+  startGame(newGame({ mode: app.onlineMode, names: host.names, ...rulesFrom(app.opts) }));
   host.broadcast((seat) => ({ t: 'start', state: app.state, seat }));
 }
 $('#host-start').addEventListener('click', hostStart);
@@ -992,6 +1085,7 @@ $('#join-form').addEventListener('submit', async (e) => {
   guest.on('lobby', (m) => {
     app.online.seat = m.seat;
     renderModes($('#online-modes'), m.mode, () => {}, { disabled: true });
+    renderOpts('online', m.mode, m.opts || { walls: 'std', clock: 'none' }, null);
     renderSeats(m.names, m.seat);
   });
   guest.on('full', () => { resetOnline(); onlineError('Cette partie est complète.'); });
@@ -1010,6 +1104,27 @@ $('#join-form').addEventListener('submit', async (e) => {
   });
   guest.on('error', (msg) => toast(msg));
 });
+
+// Mode admin : touche 7 fois le nom « Blockey » sur l'accueil (ou ouvre le site avec ?admin=1)
+// pour tout débloquer dans l'Atelier. Même geste pour l'enlever.
+function toggleAdmin(on = !prog.isAdmin()) {
+  prog.setAdmin(on);
+  store.set('seenUnlocks', prog.unlockedList());
+  applyLook();
+  renderHome();
+  toast(on ? 'Mode admin activé : tout est débloqué' : 'Mode admin désactivé');
+}
+{
+  let taps = 0, last = 0;
+  $('.wordmark').addEventListener('click', () => {
+    const now = Date.now();
+    taps = now - last < 600 ? taps + 1 : 1;
+    last = now;
+    if (taps >= 7) { taps = 0; toggleAdmin(); }
+  });
+  const adm = new URLSearchParams(location.search).get('admin');
+  if (adm !== null) { toggleAdmin(adm !== '0'); history.replaceState(history.state, '', location.pathname); }
+}
 
 // Lien d'invitation : ?join=CODE
 const joinParam = new URLSearchParams(location.search).get('join');

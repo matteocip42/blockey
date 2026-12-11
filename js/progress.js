@@ -223,9 +223,13 @@ export function needText(need) {
   if (need.stars) return `${need.stars} étoiles`;
   return `Série de ${need.streak} jours`;
 }
+// Mode admin : tout est débloqué dans l'Atelier (sur ce téléphone seulement).
+export const isAdmin = () => get('admin', false) === true;
+export function setAdmin(on) { set('admin', !!on); }
+
 export function isUnlocked(item) {
   const n = item.need;
-  if (!n) return true;
+  if (!n || isAdmin()) return true;
   if (n.lvl) return levelOf(xp()).lvl >= n.lvl;
   if (n.stars) return totalStars() >= n.stars;
   return bestStreak() >= n.streak;

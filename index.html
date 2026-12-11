@@ -81,6 +81,11 @@
       <div class="page">
         <h3 class="label">Mode de jeu</h3>
         <div class="modes" id="local-modes" role="radiogroup" aria-label="Mode de jeu"></div>
+        <h3 class="label">Murs par joueur</h3>
+        <div class="seg" id="local-walls" role="radiogroup" aria-label="Murs par joueur"></div>
+        <h3 class="label">Pendule</h3>
+        <div class="seg seg-wrap" id="local-clock" role="radiogroup" aria-label="Temps de jeu"></div>
+        <p class="hint" id="local-clock-hint"></p>
         <h3 class="label">Joueurs</h3>
         <div class="names" id="local-names"></div>
         <p class="hint">Les bots vont de 400 (Novice) à 2000 (Maître). Leur Elo indique la difficulté, ce n’est pas encore un classement mesuré</p>
@@ -129,6 +134,11 @@
           </div>
           <h3 class="label">Mode de jeu</h3>
           <div class="modes" id="online-modes" role="radiogroup" aria-label="Mode de jeu"></div>
+          <h3 class="label">Murs par joueur</h3>
+          <div class="seg" id="online-walls" role="radiogroup" aria-label="Murs par joueur"></div>
+          <h3 class="label">Pendule</h3>
+          <div class="seg seg-wrap" id="online-clock" role="radiogroup" aria-label="Temps de jeu"></div>
+          <p class="hint" id="online-clock-hint"></p>
           <h3 class="label">Joueurs</h3>
           <ul class="seats" id="seats"></ul>
           <button class="btn btn-primary btn-block" id="host-start" disabled>En attente des joueurs…</button>
